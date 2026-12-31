@@ -93,7 +93,7 @@
   /* o: {p, mode:'member'|'full', family:[members], saved(fn), removed(fn), under:[members]} */
   function personForm(o) {
     var p = o.p, api = {}, isM = p.id.charAt(0) === 'M', isNew = p.id === 'new', kids = [], under;
-    p.isMember = isM; p.need = isM ? NEED : NEED_REL;
+    p.isMember = isM; p.need = document.body.hasAttribute('data-admin') ? ['sn', 'nm'] : isM ? NEED : NEED_REL; // the admin may save a half-filled form
     kids.push(el('p', { class: 'rule' }, [el('span', { class: 'star', text: '*' }), ' These boxes must be filled.']));
     if (!isM) {
       var opts = o.under || [], s = el('select', { id: 'rel' + (++uid) }, [el('option', { value: '', text: 'Choose' })].concat(CH.rel.map(function (x) { return el('option', { value: x, text: x, selected: x === p.rel }); })));

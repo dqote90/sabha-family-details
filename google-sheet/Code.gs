@@ -210,6 +210,7 @@ function changes_(q, allowed) {
 // compulsory boxes: filled now, or already saved. Address-only changes are not stopped.
 function must_(t, r, ch, list, w) {
   if (!PERSON.some(function (d) { return d[0] in ch; })) return;
+  if (w.r === 'admin') list = ['sn', 'nm']; // the admin may save a half-filled form
   var by = {}, miss; PERSON.forEach(function (d) { by[d[0]] = d[1]; });
   miss = list.filter(function (k) { var old = r ? t.get(r, by[k]) : ''; return !(k in ch ? ch[k] || (w.r === 'member' ? old : '') : old); });
   if (miss.length) fail_('Please fill: ' + miss.map(function (k) { return by[k]; }).join(', ') + '.', 'missing');
