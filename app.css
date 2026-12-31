@@ -53,6 +53,17 @@ input[aria-invalid=true],select[aria-invalid=true]{border-color:var(--margin);bo
 .tag.wait{background:var(--yellow-bg)}
 .tag.bad{background:var(--red-bg);color:#96231c!important}
 .body{padding:0 14px 18px}
+/* the entry being filled: its name stays in view while the form scrolls */
+.now>div>.head{position:sticky;top:var(--top,56px);z-index:14;background:#dbe6f2;border-bottom:2px solid var(--blue);min-height:0;padding-top:8px;padding-bottom:8px}
+.now>.no{background:#dbe6f2}
+.now .head small{display:block;font-size:.86rem;font-weight:600;color:var(--blue);line-height:1.3}
+.now .head b{font-size:1.15rem}
+.now.other>div>.head{background:var(--yellow);border-color:#8a6500}
+.now.other>.no{background:var(--yellow)}
+.now.other .head small,.now.other .head span:not(.tag){color:#4a3600}
+.now .body{padding-top:4px}
+.now input,.now select{scroll-margin-top:170px}
+dialog .now>div>.head{top:0}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
 .three{display:grid;grid-template-columns:1fr 1.25fr 1.1fr;gap:6px}.three select{padding:6px 4px 6px 8px}
 .sub{margin-top:22px;padding-top:14px;border-top:1px solid var(--rule)}
