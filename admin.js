@@ -17,15 +17,15 @@
   function cname(m) { var c = D.callers.filter(function (x) { return x.mob === m; })[0]; return c ? c.name : m; }
   function draw() {
     var body = el('div');
-    App.fill(main, [el('div', { class: 'tabs', role: 'tablist' }, ['Overview', 'All members', 'Assign families', 'Callers', 'Edit history'].map(function (t) { return el('button', { type: 'button', role: 'tab', 'aria-selected': String(t === tab), text: t, onclick: function () { tab = t; draw(); } }); })), body]);
-    ({ Overview: overview, 'All members': everyone, 'Assign families': members, Callers: callers, 'Edit history': history })[tab](body);
+    App.fill(main, [el('div', { class: 'tabs', role: 'tablist' }, ['Overview', 'All members', 'Assign families', 'Callers', 'Edit history', 'Export'].map(function (t) { return el('button', { type: 'button', role: 'tab', 'aria-selected': String(t === tab), text: t, onclick: function () { tab = t; draw(); } }); })), body]);
+    ({ Overview: overview, 'All members': everyone, 'Assign families': members, Callers: callers, 'Edit history': history, Export: exporter })[tab](body);
   }
   function overview(b) {
     var gs = groups(), live = D.members.filter(function (m) { return !m.expired; }), done = gs.filter(function (g) { return DONE.indexOf(g.st) >= 0; }).length;
     function fact(n, t) { return el('div', {}, [el('b', { text: n }), t]); }
     App.fill(b, [el('div', { class: 'sheet facts' }, [fact(live.length, 'Membership numbers to fill'), fact(live.filter(function (m) { return m.form === 'Complete'; }).length, 'Complete'), fact(D.relatives.length, 'Other family members added'), fact(gs.filter(function (g) { return !g.caller; }).length, 'Families without a caller'), fact(gs.filter(function (g) { return !g.phone; }).length, 'Families with no mobile')]),
       el('div', { class: 'sheet scroll' }, [el('table', {}, [el('thead', {}, [el('tr', {}, ['Call result', 'Families'].map(function (h, i) { return el('th', { text: h, class: i ? 'num' : '' }); }))]), el('tbody', {}, CALLS.map(function (c) { return el('tr', {}, [el('td', { text: c }), el('td', { class: 'num', text: gs.filter(function (g) { return g.st === c; }).length })]); }).concat([el('tr', {}, [el('th', { text: 'Total families' }), el('th', { class: 'num', text: gs.length })])]))])]),
-      el('div', { class: 'acts' }, [el('button', { class: 'btn line', type: 'button', text: 'Refresh', onclick: load }), el('button', { class: 'btn line', type: 'button', text: 'Download for Excel', onclick: csv })]),
+      el('div', { class: 'acts' }, [el('button', { class: 'btn line', type: 'button', text: 'Refresh', onclick: load }), el('button', { class: 'btn line', type: 'button', text: 'Export to Excel', onclick: function () { tab = 'Export'; draw(); } })]),
       el('p', { class: 'lead', text: done + ' of ' + gs.length + ' families are done.' })]);
   }
   /* every membership number on its own row, as it is in the Sabha list, with corrections */
@@ -153,15 +153,7 @@
     function get() { App.fill(box, [el('p', { class: 'none', text: 'Loading…' })]); App.call('history', { find: q.value }).then(function (r) { App.fill(box, [htable(r.rows, get)]); }).catch(function (x) { App.fill(box, [el('p', { class: 'err', text: x.message })]); }); }
     App.fill(b, [el('div', { class: 'bar' }, [q]), el('p', { class: 'lead', text: 'Latest 300 changes. The full record is in the History tab of the Google Sheet.' }), box]); get();
   }
-  function csv() {
-    var K = ['sn', 'nm', 'np', 'fh', 'gd', 'dob', 'ms', 'mob', 'wa', 'occ', 'biz', 'hs', 'st', 'ar', 'pin', 'city'], out = [['M.No', 'Relation', 'Relation To', 'Surname', 'Name', 'Native Place', 'Father / Husband Name', 'Gender', 'Date of Birth', 'Marital Status', 'Mobile', 'WhatsApp', 'Occupation', 'Company / Business', 'House & Building', 'Street / Landmark', 'Area', 'Pincode', 'City', 'List Status', 'Form Status', 'Caller', 'Call Result', 'Filled By', 'Last Updated']];
-    D.members.forEach(function (m) {
-      out.push([m.mno, m.rel || 'Member', m.relto].concat(K.map(function (k) { return m.f[k] || ''; }), [m.expired ? 'Expired' : 'Member', m.form, m.caller ? cname(m.caller) : '', m.call, m.by, m.at]));
-      D.relatives.forEach(function (r) { if (r.under === m.mno) out.push([m.mno, r.rel, m.mno].concat(K.slice(0, 11).map(function (k) { return r.f[k] || ''; }), ['hs', 'st', 'ar', 'pin', 'city'].map(function (k) { return m.f[k] || ''; }), ['', '', '', '', '', ''])); });
-    });
-    var txt = '\ufeff' + out.map(function (r) { return r.map(function (x) { x = String(x || ''); if (/^[=+\-@]/.test(x)) x = "'" + x; return '"' + x.replace(/"/g, '""') + '"'; }).join(','); }).join('\r\n');
-    var a = el('a', { href: URL.createObjectURL(new Blob([txt], { type: 'text/csv' })), download: 'Family details.csv' }); document.body.appendChild(a); a.click(); a.remove();
-  }
+  function exporter(b) { App.exportTab(b, { data: function () { return D; }, cname: cname, refresh: function () { return App.call('open').then(function (d) { D = d; }); } }); }
   App.header();
   if (App.session('fd-admin', enter)) load(); else enter();
 })();
