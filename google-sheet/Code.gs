@@ -9,7 +9,8 @@ var PERSON = [
 ];
 var ADDRESS = [['hs', 'House & Building'], ['st', 'Street / Landmark'], ['ar', 'Area'], ['pin', 'Pincode'], ['city', 'City']];
 var OPEN_TO_MEMBER = ['sn', 'nm', 'fh', 'hs', 'st', 'ar', 'pin', 'city']; // everything else is hidden on the member link
-var NEEDED = ['sn', 'nm', 'np', 'gd', 'dob', 'ms', 'occ'];
+var NEEDED = ['sn', 'nm', 'np', 'fh', 'gd', 'dob', 'ms', 'occ']; // compulsory for every membership number
+var NEEDED_REL = ['sn', 'nm', 'gd', 'dob']; // compulsory for other family members
 var CHOICES = {
   gd: ['Male', 'Female'],
   ms: ['Unmarried', 'Married', 'Widowed', 'Divorced', 'Separated'],
@@ -206,6 +207,13 @@ function changes_(q, allowed) {
   allowed.forEach(function (d) { if (Object.prototype.hasOwnProperty.call(c, d[0])) o[d[0]] = check_(d[0], c[d[0]]); });
   return o;
 }
+// compulsory boxes: filled now, or already saved. Address-only changes are not stopped.
+function must_(t, r, ch, list, w) {
+  if (!PERSON.some(function (d) { return d[0] in ch; })) return;
+  var by = {}, miss; PERSON.forEach(function (d) { by[d[0]] = d[1]; });
+  miss = list.filter(function (k) { var old = r ? t.get(r, by[k]) : ''; return !(k in ch ? ch[k] || (w.r === 'member' ? old : '') : old); });
+  if (miss.length) fail_('Please fill: ' + miss.map(function (k) { return by[k]; }).join(', ') + '.', 'missing');
+}
 function hist_(w, mno, pid, person, field, a, b) {
   return [now_(), w.n, w.m || '', { member: 'Member link', caller: 'Caller', admin: 'Admin' }[w.r], mno, pid, person, field, a, b];
 }
@@ -288,6 +296,7 @@ var API = {
         var all = PERSON.concat(ADDRESS), ch = changes_(q, all);
         var fix = w.r === 'admin' && q.fix === true, stat = fix && q.changes && q.changes.stat, was = d.m.get(mr, 'List Status');
         if (stat && ['Member', 'Expired'].indexOf(stat) < 0) fail_('Choose Member or Expired.');
+        if (!fix) must_(d.m, mr, ch, NEEDED, w);
         var n = apply_(d.m, mr, all, ch, w, id.slice(1), id, log);
         if (stat && stat !== was) { d.m.set(mr, 'List Status', stat); n++; log.push(hist_(w, id.slice(1), id, d.m.get(mr, 'Name in List'), 'List Status', was, stat)); }
         if (n && fix) { keepForm_(d.m, mr); d.m.set(mr, 'Last Updated', now_()); } else if (n) stamp_(d.m, mr, w);
@@ -299,6 +308,7 @@ var API = {
         under = String(q.under); mayEdit_(d, w, under);
         var rel = check_('rel', q.rel);
         if (!rel) fail_('Choose the relation.');
+        must_(null, null, c, NEEDED_REL, w);
         if (!c.sn || !c.nm) fail_('Surname and name are needed.');
         var nid = Utilities.getUuid().slice(0, 8);
         append_(T.F, [[nid, under, rel].concat(PERSON.map(function (x) { return c[x[0]] || ''; }), ['', w.n, now_()])]);
@@ -311,6 +321,7 @@ var API = {
       r = find_(d.f, 'ID', id.slice(1));
       if (!r || d.f.get(r, 'Removed') === 'Yes') fail_('This person was not found. Please reload.', 'denied');
       under = d.f.get(r, 'Added Under M.No'); mayEdit_(d, w, under);
+      must_(d.f, r, c, NEEDED_REL, w);
       if (q.rel && check_('rel', q.rel) !== d.f.get(r, 'Relation')) { log.push(hist_(w, under, id, d.f.get(r, 'Name'), 'Relation', d.f.get(r, 'Relation'), q.rel)); d.f.set(r, 'Relation', q.rel); }
       if (apply_(d.f, r, PERSON, c, w, under, id, log) || log.length) d.f.set(r, 'Last Updated', now_());
       append_(T.H, log);

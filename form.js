@@ -7,15 +7,15 @@
     rel: ['Wife', 'Husband', 'Son', 'Daughter', 'Father', 'Mother']
   };
   var LABEL = { sn: 'Surname', nm: 'Name', np: 'Native place', fh: 'Father / husband name', gd: 'Gender', dob: 'Date of birth', ms: 'Marital status', mob: 'Mobile number', wa: 'WhatsApp number', occ: 'Occupation', biz: 'Company / business name', hs: 'House and building', st: 'Street / landmark', ar: 'Area', pin: 'Pincode', city: 'City' };
-  var NEED = ['sn', 'nm', 'np', 'gd', 'dob', 'ms', 'occ'];
+  var NEED = ['sn', 'nm', 'np', 'fh', 'gd', 'dob', 'ms', 'occ'], NEED_REL = ['sn', 'nm', 'gd', 'dob']; // compulsory: main members, other family members
   var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   var uid = 0, el = App.el, fill = App.fill, toast = App.toast, call = App.call, busy = App.busy;
 
   /* ---- one person's form. Only changed boxes are sent. ---- */
   function control(k, p, api) {
     var id = 'f' + (++uid), v = (p.f || {})[k] || '', saved = p.has && p.has.indexOf(k) >= 0, hidden = saved && !(k in p.f), kids = [], input, get;
-    var must = NEED.indexOf(k) >= 0 || (p.isMember && (k === 'hs' || k === 'ar'));
-    var lab = el('label', { for: id }, [LABEL[k], must ? '' : el('span', { class: 'opt', text: ' (if any)' })]);
+    var must = p.need && p.need.indexOf(k) >= 0, plain = k === 'sn' || k === 'nm' || (p.isMember && (k === 'hs' || k === 'ar'));
+    var lab = el('label', { for: id }, [LABEL[k], must ? el('span', { class: 'star', 'aria-label': ' (compulsory)', text: ' *' }) : plain ? '' : el('span', { class: 'opt', text: ' (if any)' })]);
     if (CH[k]) {
       input = el('select', { id: id }, [el('option', { value: '', text: hidden ? '' : 'Choose' })].concat(CH[k].map(function (x) { return el('option', { value: x, text: x, selected: x === v }); })));
       get = function () { return input.value; };
@@ -93,12 +93,13 @@
   /* o: {p, mode:'member'|'full', family:[members], saved(fn), removed(fn), under:[members]} */
   function personForm(o) {
     var p = o.p, api = {}, isM = p.id.charAt(0) === 'M', isNew = p.id === 'new', kids = [], under;
-    p.isMember = isM;
+    p.isMember = isM; p.need = isM ? NEED : NEED_REL;
+    kids.push(el('p', { class: 'rule' }, [el('span', { class: 'star', text: '*' }), ' These boxes must be filled.']));
     if (!isM) {
       var opts = o.under || [], s = el('select', { id: 'rel' + (++uid) }, [el('option', { value: '', text: 'Choose' })].concat(CH.rel.map(function (x) { return el('option', { value: x, text: x, selected: x === p.rel }); })));
       api.rel = { input: s };
       if (isNew) under = el('select', { id: 'un' + uid }, opts.map(function (m) { return el('option', { value: m.mno, text: m.f.nm + ' ' + m.f.sn + ' (M.No ' + m.mno + ')' }); }));
-      kids.push(el('div', { class: 'two' }, [el('div', { class: 'field' }, [el('label', { for: s.id, text: 'Relation' }), s]),
+      kids.push(el('div', { class: 'two' }, [el('div', { class: 'field' }, [el('label', { for: s.id }, ['Relation', el('span', { class: 'star', text: ' *' })]), s]),
         isNew ? el('div', { class: 'field' }, [el('label', { for: under.id, text: 'Relation to' }), under]) : null]));
     }
     var twin = isM && (o.family || []).filter(function (m) { return m.id !== p.id && m.listed === p.listed; })[0];
@@ -123,20 +124,26 @@
       tell();
     }
     var err = el('p', { class: 'err', role: 'alert', hidden: true }), btn = el('button', { class: 'btn', type: 'submit', text: isNew ? 'Add to family' : 'Save details' });
-    function fail(x) { err.textContent = x.message; err.hidden = false; err.scrollIntoView({ block: 'nearest' }); }
+    function fail(x) { err.textContent = x.message; err.hidden = false; if (!form.querySelector('.miss')) err.scrollIntoView({ block: 'nearest' }); else toast(x.message); }
     kids.push(err, el('div', { class: 'acts' }, [btn,
       isNew ? el('button', { class: 'btn quiet', type: 'button', text: 'Cancel', onclick: o.cancel }) : null,
       !isM && !isNew ? el('button', { class: 'btn quiet', type: 'button', text: 'Remove from family', onclick: function (e) {
         if (!confirm('Remove ' + p.f.nm + ' ' + p.f.sn + ' from this family?')) return;
         busy(e.target, true, 'Removing…'); call('remove', { id: p.id }).then(function () { toast('Removed'); o.removed(p); }).catch(function (x) { fail(x); busy(e.target, false); });
       } }) : null]));
-    return el('form', { class: 'body', novalidate: true, onsubmit: function (ev) {
+    var form = el('form', { class: 'body', novalidate: true, oninput: function (ev) { var n = ev.target.closest('.miss'); if (n) n.classList.remove('miss'); }, onsubmit: function (ev) {
       ev.preventDefault(); err.hidden = true;
       var ch, rel = api.rel && api.rel.input.value;
       try {
+        form.querySelectorAll('.miss').forEach(function (n) { n.classList.remove('miss'); });
         ch = gather(api);
+        var empty = p.need.filter(function (k) { return !api[k].get() && !(p.has.indexOf(k) >= 0 && !(k in p.f)); });
         if (!isM && !rel) { api.rel.input.focus(); throw new Error('Choose the relation.'); }
-        if (isNew && (!ch.sn || !ch.nm)) throw new Error('Fill the surname and name.');
+        if (empty.length) {
+          empty.forEach(function (k) { api[k].input.closest('.field').classList.add('miss'); });
+          api[empty[0]].input.focus();
+          throw new Error('Please fill: ' + empty.map(function (k) { return LABEL[k]; }).join(', ') + '.');
+        }
       } catch (x) { return fail(x); }
       if (!isNew && !Object.keys(ch).length && rel === (isM ? undefined : p.rel) && !(all && all.checked)) return toast('Nothing to save. No box was changed.');
       busy(btn, true);
@@ -147,8 +154,9 @@
         return others.reduce(function (pr, m) { return pr.then(function (l) { return call('save', { id: m.id, changes: ac }).then(function (z) { z.member.fam = z.member.fam || m.fam; l.push(z.member); return l; }); }); }, Promise.resolve([out]));
       }).then(function (l) { toast(isNew ? l[0].f.nm + ' added' : 'Saved'); l.forEach(function (x, i) { o.saved(x, i > 0); }); }).catch(function (x) { fail(x); busy(btn, false); });
     } }, kids);
+    return form;
   }
-  function missing(p) { var n = NEED.concat(p.id.charAt(0) === 'M' ? ['hs', 'ar'] : []); return n.filter(function (k) { return p.has.indexOf(k) < 0; }); }
+  function missing(p) { var n = p.id.charAt(0) === 'M' ? NEED.concat(['hs', 'ar']) : NEED_REL; return n.filter(function (k) { return p.has.indexOf(k) < 0; }); }
   function full(p) { return ((p.f.sn || '') + ' ' + (p.f.nm || '') + (p.f.fh ? ' ' + p.f.fh : '')).trim(); }
 
   /* the register of one family: open an entry to fill it */
