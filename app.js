@@ -225,5 +225,5 @@ var App = (function () {
     draw();
     return { node: box, draw: draw };
   }
-  return { el: el, $: $, fill: fill, toast: toast, call: call, session: session, signIn: signIn, signOut: signOut, header: header, entry: entry, register: register, busy: busy, missing: missing, full: full };
+  return { el: el, $: $, fill: fill, toast: toast, call: call, session: session, signIn: signIn, signOut: signOut, header: header, entry: entry, register: register, control: control, area: area, gather: gather, busy: busy, missing: missing, full: full };
 })();
