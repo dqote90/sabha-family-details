@@ -1,6 +1,6 @@
 'use strict';
 (function () {
-  var el = App.el, main = App.$('main'), out = App.$('out'), D, tab = 'Overview', sel = {}, F = { q: '', caller: '', call: '', form: '' }, limit = 60;
+  var el = App.el, main = App.$('main'), out = App.$('out'), D, tab = 'Overview', sel = {}, chosen = '', A = { q: '', show: '' }, F = { q: '', caller: '', call: '', form: '' }, limit = 60;
   var CALLS = ['Not called', 'Completed', 'Filled by member', 'Call back', 'No answer', 'Wrong number', 'Refused'], DONE = ['Completed', 'Refused', 'Filled by member'];
   function enter(note) {
     out.hidden = true;
@@ -24,8 +24,8 @@
   function cname(m) { var c = D.callers.filter(function (x) { return x.mob === m; })[0]; return c ? c.name : m; }
   function draw() {
     var body = el('div');
-    App.fill(main, [el('div', { class: 'tabs', role: 'tablist' }, ['Overview', 'Members', 'Callers', 'Edit history'].map(function (t) { return el('button', { type: 'button', role: 'tab', 'aria-selected': String(t === tab), text: t, onclick: function () { tab = t; draw(); } }); })), body]);
-    ({ Overview: overview, Members: members, Callers: callers, 'Edit history': history })[tab](body);
+    App.fill(main, [el('div', { class: 'tabs', role: 'tablist' }, ['Overview', 'All members', 'Assign families', 'Callers', 'Edit history'].map(function (t) { return el('button', { type: 'button', role: 'tab', 'aria-selected': String(t === tab), text: t, onclick: function () { tab = t; draw(); } }); })), body]);
+    ({ Overview: overview, 'All members': everyone, 'Assign families': members, Callers: callers, 'Edit history': history })[tab](body);
   }
   function overview(b) {
     var gs = groups(), live = D.members.filter(function (m) { return !m.expired; }), done = gs.filter(function (g) { return DONE.indexOf(g.st) >= 0; }).length;
@@ -34,6 +34,49 @@
       el('div', { class: 'sheet scroll' }, [el('table', {}, [el('thead', {}, [el('tr', {}, ['Call result', 'Families'].map(function (h, i) { return el('th', { text: h, class: i ? 'num' : '' }); }))]), el('tbody', {}, CALLS.map(function (c) { return el('tr', {}, [el('td', { text: c }), el('td', { class: 'num', text: gs.filter(function (g) { return g.st === c; }).length })]); }).concat([el('tr', {}, [el('th', { text: 'Total families' }), el('th', { class: 'num', text: gs.length })])]))])]),
       el('div', { class: 'acts' }, [el('button', { class: 'btn line', type: 'button', text: 'Refresh', onclick: load }), el('button', { class: 'btn line', type: 'button', text: 'Download for Excel', onclick: csv })]),
       el('p', { class: 'lead', text: done + ' of ' + gs.length + ' families are done.' })]);
+  }
+  /* every membership number on its own row, as it is in the Sabha list, with corrections */
+  function everyone(b) {
+    var SHOW = { '': 'All members', live: 'Current members', exp: 'Expired', nomob: 'No mobile number', noadd: 'No address' }, box = el('div'), n = el('p', { class: 'lead', 'aria-live': 'polite', style: 'margin:0 0 10px' });
+    var q = el('input', { type: 'search', placeholder: 'Search name, M.No, mobile or address', 'aria-label': 'Search all members', value: A.q, oninput: function () { A.q = q.value; rows(); } });
+    var s = el('select', { 'aria-label': 'Which members', onchange: function () { A.show = s.value; rows(); } }, Object.keys(SHOW).map(function (k) { return el('option', { value: k, text: SHOW[k], selected: A.show === k }); }));
+    function rows() {
+      var k = A.q.trim().toLowerCase(), h = D.members.filter(function (m) {
+        if (A.show === 'live' && m.expired || A.show === 'exp' && !m.expired || A.show === 'nomob' && m.f.mob || A.show === 'noadd' && address(m)) return false;
+        return !k || m.mno === k || (!/^\d{1,3}$/.test(k) && [asWritten(m), App.full(m), m.listed, m.f.mob, address(m)].join(' ').toLowerCase().indexOf(k) >= 0);
+      });
+      n.textContent = 'Showing ' + h.length + ' of ' + D.members.length + ' membership numbers.';
+      App.fill(box, [h.length ? el('div', { class: 'sheet all' }, h.map(function (m) {
+        var nm = asWritten(m), was = plain(nm) === plain(m.listed) ? '' : 'In the old list: ' + m.listed;
+        return el('div', { class: 'mrow', 'data-mno': m.mno }, [el('div', { class: 'no', text: m.mno }), el('div', { class: 'who' }, [el('b', { text: nm }), m.expired ? el('span', { class: 'tag bad', text: 'Expired' }) : null, was ? el('small', { text: was }) : null]),
+          el('div', { class: address(m) ? '' : 'gap', text: address(m) || 'No address' }), el('div', { class: 'num' + (m.f.mob ? '' : ' gap'), text: m.f.mob || 'No mobile' }),
+          el('button', { class: 'btn line small', type: 'button', 'aria-label': 'Correct M.No ' + m.mno, text: 'Correct', onclick: function () { correct(m); } })]);
+      })) : el('p', { class: 'sheet none', text: 'No member matches. Change the search.' })]);
+    }
+    App.fill(b, [el('div', { class: 'bar' }, [q, s]), n, box]); rows();
+  }
+  function plain(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+  function asWritten(m) { return [m.f.nm, m.f.fh, m.f.sn].filter(Boolean).join(' '); }
+  function address(m) { return [m.f.hs, m.f.st, m.f.ar, [m.f.city, m.f.pin].filter(Boolean).join(' - ')].filter(Boolean).join(', '); }
+  function correct(m) {
+    var api = {}, p = { id: m.id, f: m.f, has: m.has }, g = groups().filter(function (x) { return x.id === m.grp; })[0], err = el('p', { class: 'err', role: 'alert', hidden: true }), btn = el('button', { class: 'btn', type: 'submit', text: 'Save correction' });
+    var dlg = el('dialog', { 'aria-label': 'Correct M.No ' + m.mno, onclose: function () { dlg.remove(); } }), st = el('select', { id: 'stat' }, ['Member', 'Expired'].map(function (x) { return el('option', { value: x, text: x, selected: (x === 'Expired') === !!m.expired }); }));
+    function c(k) { return App.control(k, p, api); }
+    function two(a, z) { return el('div', { class: 'two' }, [a, z]); }
+    var kids = [el('div', { class: 'acts', style: 'margin:0;justify-content:space-between' }, [el('h2', { text: 'M.No ' + m.mno }), el('button', { class: 'btn line small', type: 'button', text: 'Close', onclick: function () { dlg.close(); } })]),
+      el('p', { class: 'lead', style: 'margin-bottom:0', text: 'In the old list: ' + m.listed }), two(c('sn'), c('nm')), two(c('fh'), c('mob')), c('hs'), c('st')].concat(App.area(p, api), [el('div', { class: 'field' }, [el('label', { for: 'stat', text: 'Status' }), st]), err,
+      el('div', { class: 'acts' }, [btn, g ? el('button', { class: 'btn line', type: 'button', text: 'Open full family form', onclick: function () { dlg.close(); openFamily(g); } }) : null])]);
+    api.stat = { get: function () { return st.value; }, old: m.expired ? 'Expired' : 'Member', input: st };
+    dlg.appendChild(el('form', { class: 'in', novalidate: true, onsubmit: function (e) {
+      e.preventDefault(); err.hidden = true; var ch;
+      try { ch = App.gather(api); if (ch.sn === '' || ch.nm === '') throw new Error('Surname and name cannot be empty.'); } catch (x) { err.textContent = x.message; err.hidden = false; return; }
+      if (!Object.keys(ch).length) return App.toast('Nothing to save. No box was changed.');
+      App.busy(btn, true);
+      App.call('save', { id: m.id, changes: ch, fix: true }).then(function (r) {
+        var y = window.scrollY; D.members[D.members.findIndex(function (x) { return x.id === m.id; })] = r.member; dlg.close(); App.toast('M.No ' + m.mno + ' corrected'); draw(); window.scrollTo(0, y);
+      }).catch(function (x) { err.textContent = x.message; err.hidden = false; err.scrollIntoView({ block: 'nearest' }); App.busy(btn, false); });
+    } }, kids));
+    document.body.appendChild(dlg); dlg.showModal();
   }
   function members(b) {
     var gs = groups(), box = el('div'), foot = el('div');
@@ -51,25 +94,27 @@
     }
     function bar() {
       var n = Object.keys(sel).length;
-      if (!n) return App.fill(foot, []);
-      var s = el('select', { 'aria-label': 'Caller' }, [el('option', { value: '', text: 'Choose a caller' })].concat(D.callers.filter(function (c) { return c.active; }).map(function (c) { return el('option', { value: c.mob, text: c.name }); }), [el('option', { value: 'none', text: 'Remove caller' })]));
-      App.fill(foot, [el('div', { class: 'assign' }, [el('span', { text: n + (n > 1 ? ' families' : ' family') + ' selected' }), s, el('button', { class: 'btn small', type: 'button', text: 'Assign', onclick: function (e) {
+      var on = D.callers.filter(function (c) { return c.active; });
+      if (!on.length) return App.fill(foot, [el('div', { class: 'assign' }, [el('span', { text: 'Add a caller first. Then you can assign families here.' }), el('button', { class: 'btn small line', type: 'button', text: 'Add a caller', onclick: function () { tab = 'Callers'; draw(); } })])]);
+      var s = el('select', { 'aria-label': 'Caller', onchange: function () { chosen = s.value; } }, [el('option', { value: '', text: 'Choose a caller' })].concat(on.map(function (c) { return el('option', { value: c.mob, text: c.name, selected: c.mob === chosen }); }), [el('option', { value: 'none', text: 'Remove caller' })]));
+      App.fill(foot, [el('div', { class: 'assign' }, [el('span', { text: n ? n + (n > 1 ? ' families' : ' family') + ' selected' : 'Tick families below, then assign' }), s, el('button', { class: 'btn small go', type: 'button', text: 'Assign', disabled: !n, onclick: function (e) {
         if (!s.value) return s.focus();
         var plan = {}; Object.keys(sel).forEach(function (g) { plan[g] = s.value === 'none' ? '' : s.value; });
-        App.busy(e.target, true, 'Assigning…'); App.call('assign', { plan: plan }).then(function () { apply(plan); sel = {}; App.toast('Assigned'); draw(); }).catch(function (x) { App.toast(x.message); App.busy(e.target, false); });
-      } }), el('button', { class: 'btn small line', type: 'button', text: 'Clear', onclick: function () { sel = {}; rows(); } })])]);
+        App.busy(e.target, true, 'Assigning…'); App.call('assign', { plan: plan }).then(function () { apply(plan); sel = {}; App.toast(Object.keys(plan).length + (s.value === 'none' ? ' without a caller now' : ' assigned to ' + cname(s.value))); draw(); }).catch(function (x) { App.toast(x.message); App.busy(e.target, false); });
+      } }), n ? el('button', { class: 'btn small line', type: 'button', text: 'Clear', onclick: function () { sel = {}; rows(); } }) : null])]);
     }
     function rows() {
       var h = hits(), all = el('input', { type: 'checkbox', onchange: function () { h.forEach(function (g) { if (all.checked) sel[g.id] = 1; else delete sel[g.id]; }); rows(); } }); all.checked = h.length > 0 && h.every(function (g) { return sel[g.id]; });
       App.fill(box, [el('label', { class: 'check', style: 'margin:0 0 10px 14px' }, [all, 'Select all ' + h.length + ' families shown by this search']),
         h.length ? el('div', { class: 'sheet' }, h.slice(0, limit).map(function (g) {
           var c = el('input', { type: 'checkbox', 'aria-label': 'Select ' + App.full(g.a), onchange: function () { if (c.checked) sel[g.id] = 1; else delete sel[g.id]; bar(); } }); c.checked = !!sel[g.id];
-          return el('div', { class: 'grp' }, [el('label', {}, [c]), el('button', { class: 'head', type: 'button', onclick: function () { openFamily(g); } }, [el('div', {}, [el('b', { text: App.full(g.a) }), el('span', { text: 'M.No ' + g.ms.map(function (m) { return m.mno; }).join(', ') + (g.a.f.ar ? ', ' + g.a.f.ar : '') + (g.phone ? '' : ', no mobile') }), el('span', { text: g.caller ? 'Caller: ' + cname(g.caller) : 'No caller' })]), el('span', { class: 'tag ' + (DONE.indexOf(g.st) >= 0 && g.st !== 'Refused' ? 'ok' : g.st === 'Not called' ? '' : 'wait'), text: g.st })])]);
+          return el('div', { class: 'grp' }, [el('label', {}, [c]), el('button', { class: 'head', type: 'button', onclick: function () { openFamily(g); } }, [el('div', {}, [el('b', { text: App.full(g.a) }), el('span', { text: 'M.No ' + g.ms.map(function (m) { return m.mno + (g.ms.length > 1 ? ' ' + m.f.nm + (m.expired ? ' (expired)' : '') : ''); }).join(', ') + (g.a.f.ar ? ', ' + g.a.f.ar : '') + (g.phone ? '' : ', no mobile') }), el('span', { text: g.caller ? 'Caller: ' + cname(g.caller) : 'No caller' })]), el('span', { class: 'tag ' + (DONE.indexOf(g.st) >= 0 && g.st !== 'Refused' ? 'ok' : g.st === 'Not called' ? '' : 'wait'), text: g.st })])]);
         })) : el('p', { class: 'sheet none', text: 'No family matches. Change the search or filters.' }),
         h.length > limit ? el('div', { class: 'acts' }, [el('button', { class: 'btn line', type: 'button', text: 'Show more (' + (h.length - limit) + ' left)', onclick: function () { limit += 100; rows(); } })]) : null]);
       bar();
     }
-    App.fill(b, [el('div', { class: 'bar' }, [q, pick('caller', 'All callers', [['none', 'No caller']].concat(D.callers.map(function (c) { return [c.mob, c.name]; }))), pick('call', 'All call results', CALLS.map(function (c) { return [c, c]; })), pick('form', 'All forms', [['Not started', 'Not started'], ['Partly filled', 'Partly filled'], ['Complete', 'Complete'], ['nomob', 'No mobile number']])]), box, foot]);
+    App.fill(b, [el('div', { class: 'bar' }, [q, pick('caller', 'All callers', [['none', 'No caller']].concat(D.callers.map(function (c) { return [c.mob, c.name]; }))), pick('call', 'All call results', CALLS.map(function (c) { return [c, c]; })), pick('form', 'All forms', [['Not started', 'Not started'], ['Partly filled', 'Partly filled'], ['Complete', 'Complete'], ['nomob', 'No mobile number']])]), el('p', { class: 'lead', style: 'margin:0 0 10px', text: 'Connected members are shown together, so each family gets one call. For one member at a time, use All members.' }), foot, box]);
+    foot.className = 'stick'; foot.style.top = document.querySelector('.top').offsetHeight + 'px';
     rows();
   }
   function apply(plan) { D.members.forEach(function (m) { if (m.grp in plan) m.caller = plan[m.grp]; }); }
