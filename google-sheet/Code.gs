@@ -17,6 +17,7 @@ var CHOICES = {
   occ: ['Student', 'Job', 'Business', 'Homemaker', 'Retired', 'Not working', 'Child (not in school)'],
   rel: ['Wife', 'Husband', 'Son', 'Daughter', 'Father', 'Mother']
 };
+var HEAD = 'Head of family', KIN = [HEAD].concat(CHOICES.rel, ['Brother', 'Sister']); // relation between two members who both have a membership number
 var CALL = ['Not called', 'Completed', 'Call back', 'No answer', 'Wrong number', 'Refused'];
 var DONE = ['Completed', 'Refused', 'Filled by member'];
 var T = { M: 'Members', F: 'Family Members', C: 'Callers', H: 'History', S: 'Settings' };
@@ -144,13 +145,43 @@ function enter_(q) {
 
 /* ---------- Turning rows into what each person may see ---------- */
 function memberRow_(t, r, hide) {
-  var o = { id: 'M' + t.get(r, 'M.No'), mno: t.get(r, 'M.No'), listed: t.get(r, 'Name in List'), expired: t.get(r, 'List Status') === 'Expired', form: t.get(r, 'Form Status') };
+  var o = { id: 'M' + t.get(r, 'M.No'), mno: t.get(r, 'M.No'), listed: t.get(r, 'Name in List'), expired: t.get(r, 'List Status') === 'Expired', form: form_(t, r), linked: linked_(t, r), rel: t.get(r, 'Relation'), relto: t.get(r, 'Related To M.No') };
   fields_(o, t, r, PERSON.concat(ADDRESS), hide);
   if (!hide) {
     o.fam = t.get(r, 'Family No'); o.grp = t.get(r, 'Call Group'); o.caller = digits_(t.get(r, 'Caller Mobile')); o.call = t.get(r, 'Call Status') || 'Not called';
     o.back = t.get(r, 'Call Back On'); o.note = t.get(r, 'Call Note'); o.by = t.get(r, 'Filled By'); o.via = t.get(r, 'Filled Through'); o.at = t.get(r, 'Last Updated');
   }
   return o;
+}
+// more than one living member in the same family: then each one's relation is needed
+function linked_(t, r) {
+  if (!t.kin) { t.kin = {}; t.rows.forEach(function (x) { if (t.get(x, 'List Status') !== 'Expired') { var f = t.get(x, 'Family No'); t.kin[f] = (t.kin[f] || 0) + 1; } }); }
+  return t.get(r, 'List Status') !== 'Expired' && t.kin[t.get(r, 'Family No')] > 1;
+}
+function form_(t, r) { var s = t.get(r, 'Form Status'); return s === 'Complete' && linked_(t, r) && !t.get(r, 'Relation') ? 'Partly filled' : s; }
+// the two relation columns are added to the Members tab the first time they are needed
+function kinCols_(t) {
+  ['Relation', 'Related To M.No'].forEach(function (h) {
+    if (h in t.col) return;
+    var c = t.sh.getLastColumn() + 1;
+    if (c > t.sh.getMaxColumns()) t.sh.insertColumnsAfter(t.sh.getMaxColumns(), 1);
+    t.sh.getRange(1, 1).copyTo(t.sh.getRange(1, c), { formatOnly: true });
+    t.sh.getRange(1, c).setValue(h); t.col[h] = c - 1; t.head[c - 1] = h;
+  });
+}
+function kin_(d, w, r, q, mno, log) {
+  var t = d.m, was = t.get(r, 'Relation'), to0 = t.get(r, 'Related To M.No'), rel = q.rel === undefined || q.rel === null ? was : clean_(q.rel), to = clean_(q.relto);
+  if (!rel) { if (w.r === 'member') return 0; to = ''; }
+  else if (KIN.indexOf(rel) < 0) fail_('Please choose the relation from the list.');
+  if (rel === HEAD) to = '';
+  else if (rel && !(q.rel === undefined || q.rel === null)) { if (!to || to === mno) fail_('Choose whose ' + rel.toLowerCase() + ' this member is.'); mayEdit_(d, w, to); }
+  else if (rel) to = to0;
+  if (rel === was && to === to0) return 0;
+  kinCols_(t);
+  var who = t.get(r, 'Name in List');
+  if (rel !== was) { t.set(r, 'Relation', rel); log.push(hist_(w, mno, 'M' + mno, who, 'Relation', was, rel)); }
+  if (to !== to0) { t.set(r, 'Related To M.No', to); log.push(hist_(w, mno, 'M' + mno, who, 'Related To M.No', to0, to)); }
+  return 1;
 }
 function relRow_(t, r, hide) {
   var o = { id: 'F' + t.get(r, 'ID'), under: t.get(r, 'Added Under M.No'), rel: t.get(r, 'Relation') };
@@ -298,8 +329,10 @@ var API = {
         var fix = w.r === 'admin' && q.fix === true, stat = fix && q.changes && q.changes.stat, was = d.m.get(mr, 'List Status');
         if (stat && ['Member', 'Expired'].indexOf(stat) < 0) fail_('Choose Member or Expired.');
         if (!fix) must_(d.m, mr, ch, NEEDED, w);
-        var n = apply_(d.m, mr, all, ch, w, id.slice(1), id, log);
-        if (stat && stat !== was) { d.m.set(mr, 'List Status', stat); n++; log.push(hist_(w, id.slice(1), id, d.m.get(mr, 'Name in List'), 'List Status', was, stat)); }
+        if (w.r !== 'admin' && linked_(d.m, mr) && !clean_(q.rel) && !d.m.get(mr, 'Relation') && PERSON.some(function (x) { return x[0] in ch; })) fail_('Please fill: Relation in the family. If you cannot see this box, refresh the page once.', 'missing');
+        var kin = fix ? 0 : kin_(d, w, mr, q, id.slice(1), log);
+        var n = kin + apply_(d.m, mr, all, ch, w, id.slice(1), id, log);
+        if (stat && stat !== was) { d.m.set(mr, 'List Status', stat); d.m.kin = null; n++; log.push(hist_(w, id.slice(1), id, d.m.get(mr, 'Name in List'), 'List Status', was, stat)); }
         if (n && fix) { keepForm_(d.m, mr); d.m.set(mr, 'Last Updated', now_()); } else if (n) stamp_(d.m, mr, w);
         append_(T.H, log);
         return { member: memberRow_(d.m, mr, hide) };
@@ -356,11 +389,11 @@ var API = {
     var w = who_(q, 'member');
     return locked_(function () {
       var d = load_(), pick = memberPick_(d, w), mine = d.m.rows.filter(pick), grp = {}, log = [];
-      var left = mine.filter(function (r) { return d.m.get(r, 'Form Status') !== 'Complete'; }).map(function (r) { return d.m.get(r, 'M.No'); });
+      var left = mine.filter(function (r) { return form_(d.m, r) !== 'Complete'; }).map(function (r) { return d.m.get(r, 'M.No'); });
       mine.forEach(function (r) { grp[d.m.get(r, 'Call Group')] = 1; });
       if (!left.length) d.m.rows.forEach(function (r) {
         if (!grp[d.m.get(r, 'Call Group')] || d.m.get(r, 'List Status') === 'Expired') return;
-        if (d.m.get(r, 'Form Status') !== 'Complete') delete grp[d.m.get(r, 'Call Group')];
+        if (form_(d.m, r) !== 'Complete') delete grp[d.m.get(r, 'Call Group')];
       });
       if (!left.length) d.m.rows.forEach(function (r) {
         if (!grp[d.m.get(r, 'Call Group')] || DONE.indexOf(d.m.get(r, 'Call Status')) >= 0) return;
@@ -445,7 +478,7 @@ var API = {
       if (!x) fail_('This change was not found.');
       var pid = h.get(x, 'Person ID'), field = h.get(x, 'Field'), old = h.get(x, 'Old Value');
       var t = table_(pid.charAt(0) === 'M' ? T.M : T.F), r = find_(t, pid.charAt(0) === 'M' ? 'M.No' : 'ID', pid.slice(1));
-      var can = PERSON.concat(ADDRESS).map(function (d) { return d[1]; }).concat(['Relation', 'Removed', 'List Status']);
+      var can = PERSON.concat(ADDRESS).map(function (d) { return d[1]; }).concat(['Relation', 'Related To M.No', 'Removed', 'List Status']);
       if (!r || can.indexOf(field) < 0 || !(field in t.col)) fail_('This entry cannot be restored.');
       var cur = t.get(r, field); if (field === 'Removed' && old === 'No') old = '';
       t.set(r, field, old);
