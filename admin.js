@@ -2,14 +2,7 @@
 (function () {
   var el = App.el, main = App.$('main'), out = App.$('out'), D, tab = 'Overview', sel = {}, chosen = '', A = { q: '', show: '' }, F = { q: '', caller: '', call: '', form: '' }, limit = 60;
   var CALLS = ['Not called', 'Completed', 'Filled by member', 'Call back', 'No answer', 'Wrong number', 'Refused'], DONE = ['Completed', 'Refused', 'Filled by member'];
-  function enter(note) {
-    out.hidden = true;
-    var u = el('input', { id: 'u', autocomplete: 'username' }), p = el('input', { id: 'p', type: 'password', autocomplete: 'current-password' }), err = el('p', { class: 'err', role: 'alert', hidden: !note, text: note || '' }), b = el('button', { class: 'btn full', type: 'submit', text: 'Log in' });
-    App.fill(main, [el('form', { class: 'sheet enter', style: 'max-width:440px;margin:auto', onsubmit: function (e) {
-      e.preventDefault(); App.busy(b, true, 'Logging in…');
-      App.call('adminEnter', { username: u.value, password: p.value }).then(function (r) { App.signIn(r.token); load(); }).catch(function (x) { err.textContent = x.message; err.hidden = false; App.busy(b, false); });
-    } }, [el('h2', { text: 'Admin login' }), el('div', { class: 'field' }, [el('label', { for: 'u', text: 'Username' }), u]), el('div', { class: 'field' }, [el('label', { for: 'p', text: 'Password' }), p]), err, b])]);
-  }
+  function enter(note) { App.adminLogin(main, out, note, load); }
   out.addEventListener('click', function () { App.signOut(); enter(); });
   function load() {
     out.hidden = false; App.fill(main, [el('p', { class: 'none', text: 'Opening the register…' })]);
@@ -47,8 +40,8 @@
       });
       n.textContent = 'Showing ' + h.length + ' of ' + D.members.length + ' membership numbers.';
       App.fill(box, [h.length ? el('div', { class: 'sheet all' }, h.map(function (m) {
-        var nm = asWritten(m), was = plain(nm) === plain(m.listed) ? '' : 'In the old list: ' + m.listed;
-        return el('div', { class: 'mrow', 'data-mno': m.mno }, [el('div', { class: 'no', text: m.mno }), el('div', { class: 'who' }, [el('b', { text: nm }), m.expired ? el('span', { class: 'tag bad', text: 'Expired' }) : null, was ? el('small', { text: was }) : null]),
+        var nm = asWritten(m), kin = App.relation(m, D.members), was = plain(nm) === plain(m.listed) ? '' : 'In the old list: ' + m.listed;
+        return el('div', { class: 'mrow', 'data-mno': m.mno }, [el('div', { class: 'no', text: m.mno }), el('div', { class: 'who' }, [el('b', { text: nm }), m.expired ? el('span', { class: 'tag bad', text: 'Expired' }) : null, kin ? el('small', { text: kin }) : null, was ? el('small', { text: was }) : null]),
           el('div', { class: address(m) ? '' : 'gap', text: address(m) || 'No address' }), el('div', { class: 'num' + (m.f.mob ? '' : ' gap'), text: m.f.mob || 'No mobile' }),
           el('button', { class: 'btn line small', type: 'button', 'aria-label': 'Correct M.No ' + m.mno, text: 'Correct', onclick: function () { correct(m); } })]);
       })) : el('p', { class: 'sheet none', text: 'No member matches. Change the search.' })]);
@@ -161,10 +154,10 @@
     App.fill(b, [el('div', { class: 'bar' }, [q]), el('p', { class: 'lead', text: 'Latest 300 changes. The full record is in the History tab of the Google Sheet.' }), box]); get();
   }
   function csv() {
-    var K = ['sn', 'nm', 'np', 'fh', 'gd', 'dob', 'ms', 'mob', 'wa', 'occ', 'biz', 'hs', 'st', 'ar', 'pin', 'city'], out = [['M.No', 'Relation', 'Surname', 'Name', 'Native Place', 'Father / Husband Name', 'Gender', 'Date of Birth', 'Marital Status', 'Mobile', 'WhatsApp', 'Occupation', 'Company / Business', 'House & Building', 'Street / Landmark', 'Area', 'Pincode', 'City', 'List Status', 'Form Status', 'Caller', 'Call Result', 'Filled By', 'Last Updated']];
+    var K = ['sn', 'nm', 'np', 'fh', 'gd', 'dob', 'ms', 'mob', 'wa', 'occ', 'biz', 'hs', 'st', 'ar', 'pin', 'city'], out = [['M.No', 'Relation', 'Relation To', 'Surname', 'Name', 'Native Place', 'Father / Husband Name', 'Gender', 'Date of Birth', 'Marital Status', 'Mobile', 'WhatsApp', 'Occupation', 'Company / Business', 'House & Building', 'Street / Landmark', 'Area', 'Pincode', 'City', 'List Status', 'Form Status', 'Caller', 'Call Result', 'Filled By', 'Last Updated']];
     D.members.forEach(function (m) {
-      out.push([m.mno, 'Member'].concat(K.map(function (k) { return m.f[k] || ''; }), [m.expired ? 'Expired' : 'Member', m.form, m.caller ? cname(m.caller) : '', m.call, m.by, m.at]));
-      D.relatives.forEach(function (r) { if (r.under === m.mno) out.push([m.mno, r.rel].concat(K.slice(0, 11).map(function (k) { return r.f[k] || ''; }), ['hs', 'st', 'ar', 'pin', 'city'].map(function (k) { return m.f[k] || ''; }), ['', '', '', '', '', ''])); });
+      out.push([m.mno, m.rel || 'Member', m.relto].concat(K.map(function (k) { return m.f[k] || ''; }), [m.expired ? 'Expired' : 'Member', m.form, m.caller ? cname(m.caller) : '', m.call, m.by, m.at]));
+      D.relatives.forEach(function (r) { if (r.under === m.mno) out.push([m.mno, r.rel, m.mno].concat(K.slice(0, 11).map(function (k) { return r.f[k] || ''; }), ['hs', 'st', 'ar', 'pin', 'city'].map(function (k) { return m.f[k] || ''; }), ['', '', '', '', '', ''])); });
     });
     var txt = '\ufeff' + out.map(function (r) { return r.map(function (x) { x = String(x || ''); if (/^[=+\-@]/.test(x)) x = "'" + x; return '"' + x.replace(/"/g, '""') + '"'; }).join(','); }).join('\r\n');
     var a = el('a', { href: URL.createObjectURL(new Blob([txt], { type: 'text/csv' })), download: 'Family details.csv' }); document.body.appendChild(a); a.click(); a.remove();
