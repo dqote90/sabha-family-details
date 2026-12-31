@@ -225,6 +225,11 @@ function apply_(t, r, list, ch, w, mno, pid, log) {
   });
   return n;
 }
+// a correction or an undo must not make an untouched form look like it was filled
+function keepForm_(t, r) {
+  var s = formStatus_(t, r);
+  if (s === 'Complete' || t.get(r, 'Form Status') !== 'Not started') t.set(r, 'Form Status', s);
+}
 function stamp_(t, r, w) {
   t.set(r, 'Form Status', formStatus_(t, r)); t.set(r, 'Filled By', w.n);
   t.set(r, 'Filled Through', { member: 'Member link', caller: 'Caller', admin: 'Admin' }[w.r]); t.set(r, 'Last Updated', now_());
@@ -281,7 +286,11 @@ var API = {
       if (id.charAt(0) === 'M') {
         mr = mayEdit_(d, w, id.slice(1));
         var all = PERSON.concat(ADDRESS), ch = changes_(q, all);
-        if (apply_(d.m, mr, all, ch, w, id.slice(1), id, log)) stamp_(d.m, mr, w);
+        var fix = w.r === 'admin' && q.fix === true, stat = fix && q.changes && q.changes.stat, was = d.m.get(mr, 'List Status');
+        if (stat && ['Member', 'Expired'].indexOf(stat) < 0) fail_('Choose Member or Expired.');
+        var n = apply_(d.m, mr, all, ch, w, id.slice(1), id, log);
+        if (stat && stat !== was) { d.m.set(mr, 'List Status', stat); n++; log.push(hist_(w, id.slice(1), id, d.m.get(mr, 'Name in List'), 'List Status', was, stat)); }
+        if (n && fix) { keepForm_(d.m, mr); d.m.set(mr, 'Last Updated', now_()); } else if (n) stamp_(d.m, mr, w);
         append_(T.H, log);
         return { member: memberRow_(d.m, mr, hide) };
       }
@@ -424,11 +433,11 @@ var API = {
       if (!x) fail_('This change was not found.');
       var pid = h.get(x, 'Person ID'), field = h.get(x, 'Field'), old = h.get(x, 'Old Value');
       var t = table_(pid.charAt(0) === 'M' ? T.M : T.F), r = find_(t, pid.charAt(0) === 'M' ? 'M.No' : 'ID', pid.slice(1));
-      var can = PERSON.concat(ADDRESS).map(function (d) { return d[1]; }).concat(['Relation', 'Removed']);
+      var can = PERSON.concat(ADDRESS).map(function (d) { return d[1]; }).concat(['Relation', 'Removed', 'List Status']);
       if (!r || can.indexOf(field) < 0 || !(field in t.col)) fail_('This entry cannot be restored.');
       var cur = t.get(r, field); if (field === 'Removed' && old === 'No') old = '';
       t.set(r, field, old);
-      if (pid.charAt(0) === 'M') t.set(r, 'Form Status', formStatus_(t, r));
+      if (pid.charAt(0) === 'M') keepForm_(t, r);
       append_(T.H, [hist_(w, h.get(x, 'M.No'), pid, h.get(x, 'Person'), field, cur, old)]);
       return {};
     });
