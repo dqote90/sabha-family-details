@@ -75,7 +75,7 @@
       Array.from(list.children).forEach(function (n, i) { n.setAttribute('aria-selected', String(i === at)); if (i === at) n.scrollIntoView({ block: 'nearest' }); });
     });
     api.ar = { get: function () { return inp.value.trim(); }, old: f.ar || '', input: inp };
-    return [el('div', { class: 'field' }, [el('label', { for: id, text: 'Area' }), el('div', { class: 'pick' }, [inp, list]), tip]), el('div', { class: 'two keep' }, [pin, city])];
+    return [el('div', { class: 'field' }, [el('label', { for: id }, ['Area', p.need && p.need.indexOf('ar') >= 0 ? el('span', { class: 'star', text: ' *' }) : '']), el('div', { class: 'pick' }, [inp, list]), tip]), el('div', { class: 'two keep' }, [pin, city])];
   }
   function gather(api) {
     var ch = {};
@@ -92,14 +92,21 @@
     return ch;
   }
   /* o: {p, mode:'member'|'full', family:[members], saved(fn), removed(fn), under:[members]} */
+  // N1, N2... are people without a membership number
+  function isNo(m) { return String(m).charAt(0) !== 'N'; }
+  function no(m) { return isNo(m) ? 'M.No ' + m : 'New entry ' + String(m).slice(1); }
+  function noCell(m) { return isNo(m) ? [el('small', { text: 'M.No' }), m] : [el('small', { text: 'New' }), String(m).slice(1)]; }
+  /* fresh(changes): adds someone who is not in the list, gives back a promise */
   function personForm(o) {
     var p = o.p, api = {}, isM = p.id.charAt(0) === 'M', isNew = p.id === 'new', kids = [], under;
     p.isMember = isM; p.need = document.body.hasAttribute('data-admin') ? ['sn', 'nm'] : isM ? NEED : NEED_REL; // the admin may save a half-filled form
+    if (o.fresh && p.need === NEED) p.need = NEED.concat(['mob', 'hs', 'ar']);
     kids.push(el('p', { class: 'rule' }, [el('span', { class: 'star', text: '*' }), ' These boxes must be filled.']));
+    if (o.top) kids.push(o.top);
     if (!isM) {
       var opts = o.under || [], s = el('select', { id: 'rel' + (++uid) }, [el('option', { value: '', text: 'Choose' })].concat(CH.rel.map(function (x) { return el('option', { value: x, text: x, selected: x === p.rel }); })));
       api.rel = { input: s };
-      if (isNew) under = el('select', { id: 'un' + uid }, opts.map(function (m) { return el('option', { value: m.mno, text: m.f.nm + ' ' + m.f.sn + ' (M.No ' + m.mno + ')' }); }));
+      if (isNew) under = el('select', { id: 'un' + uid }, opts.map(function (m) { return el('option', { value: m.mno, text: m.f.nm + ' ' + m.f.sn + ' (' + no(m.mno) + ')' }); }));
       kids.push(el('div', { class: 'two' }, [el('div', { class: 'field' }, [el('label', { for: s.id }, ['Relation', el('span', { class: 'star', text: ' *' })]), s]),
         isNew ? el('div', { class: 'field' }, [el('label', { for: under.id, text: 'Relation to' }), under]) : null]));
     }
@@ -108,14 +115,14 @@
     if (mates.length) {
       var guess = p.relto || (mates.filter(function (m) { return p.f.fh && m.f.nm && m.f.nm.split(' ')[0].toLowerCase() === p.f.fh.split(' ')[0].toLowerCase(); })[0] || mates[0]).mno;
       kin = el('select', { id: 'kin' + (++uid) }, [el('option', { value: '', text: 'Choose' })].concat(KIN.map(function (x) { return el('option', { value: x, text: x, selected: x === p.rel }); })));
-      kinTo = el('select', { id: 'kto' + uid }, mates.map(function (m) { return el('option', { value: m.mno, text: m.f.nm + ' ' + m.f.sn + ' (M.No ' + m.mno + ')', selected: m.mno === guess }); }));
+      kinTo = el('select', { id: 'kto' + uid }, mates.map(function (m) { return el('option', { value: m.mno, text: m.f.nm + ' ' + m.f.sn + ' (' + no(m.mno) + ')', selected: m.mno === guess }); }));
       var toBox = el('div', { class: 'field' }, [el('label', { for: kinTo.id, text: 'Relation to' }), kinTo]), flip = function () { toBox.hidden = !kin.value || kin.value === KIN[0]; };
       kin.addEventListener('change', flip); flip();
       kids.push(el('div', { class: 'two' }, [el('div', { class: 'field' }, [el('label', { for: kin.id }, ['Relation in the family', kinMust ? el('span', { class: 'star', text: ' *' }) : el('span', { class: 'opt', text: ' (if any)' })]), kin]), toBox]));
     }
     var twin = isM && (o.family || []).filter(function (m) { return m.id !== p.id && m.listed === p.listed; })[0];
-    if (twin) kids.push(el('div', { class: 'callbar' }, ['M.No ' + twin.mno + ' has the same name. If it is the same person, fill one and copy it here.', el('div', { class: 'acts' }, [el('button', { class: 'btn line small', type: 'button', text: 'Copy from M.No ' + twin.mno, onclick: function (e) {
-      busy(e.target, true, 'Copying…'); call('copy', { from: twin.mno, to: p.mno }).then(function (r) { toast('Copied to M.No ' + p.mno); o.saved(r.member); }).catch(function (x) { fail(x); busy(e.target, false); });
+    if (twin) kids.push(el('div', { class: 'callbar' }, [no(twin.mno) + ' has the same name. If it is the same person, fill one and copy it here.', el('div', { class: 'acts' }, [el('button', { class: 'btn line small', type: 'button', text: 'Copy from ' + no(twin.mno), onclick: function (e) {
+      busy(e.target, true, 'Copying…'); call('copy', { from: twin.mno, to: p.mno }).then(function (r) { toast('Copied to ' + no(p.mno)); o.saved(r.member); }).catch(function (x) { fail(x); busy(e.target, false); });
     } })])]));
     function two(a, b, keep) { return el('div', { class: 'two' + (keep ? ' keep' : '') }, [control(a, p, api), b ? control(b, p, api) : null]); }
     kids.push(two('sn', 'nm'), two('np', 'fh'), two('gd', 'ms', true), control('dob', p, api), two('mob', 'wa'), two('occ', 'biz'));
@@ -127,17 +134,17 @@
     }
     if (isNew && o.who) {
       var tell = function () {
-        var u = under.options[under.selectedIndex].text.replace(/ \(M\.No.*$/, ''), r = api.rel.input.value, n = api.nm.input.value.trim(), of = r ? r + ' of ' + u : '';
+        var u = under.options[under.selectedIndex].text.replace(/ \([^(]*\)$/, ''), r = api.rel.input.value, n = api.nm.input.value.trim(), of = r ? r + ' of ' + u : '';
         o.who(n ? (n + ' ' + api.sn.input.value.trim()).trim() : of || 'New family member', n && of ? of : 'Write this person\u2019s details, not those of ' + u + '.');
       };
       [api.rel.input, under].forEach(function (x) { x.addEventListener('change', tell); });
       [api.sn.input, api.nm.input].forEach(function (x) { x.addEventListener('input', tell); });
       tell();
     }
-    var err = el('p', { class: 'err', role: 'alert', hidden: true }), btn = el('button', { class: 'btn', type: 'submit', text: isNew ? 'Add to family' : 'Save details' });
+    var err = el('p', { class: 'err', role: 'alert', hidden: true }), btn = el('button', { class: 'btn', type: 'submit', text: isNew ? 'Add to family' : o.fresh ? 'Save and continue' : 'Save details' });
     function fail(x) { err.textContent = x.message; err.hidden = false; if (!form.querySelector('.miss')) err.scrollIntoView({ block: 'nearest' }); else toast(x.message); }
     kids.push(err, el('div', { class: 'acts' }, [btn,
-      isNew ? el('button', { class: 'btn quiet', type: 'button', text: 'Cancel', onclick: o.cancel }) : null,
+      isNew || o.fresh ? el('button', { class: 'btn quiet', type: 'button', text: 'Cancel', onclick: o.cancel }) : null,
       !isM && !isNew ? el('button', { class: 'btn quiet', type: 'button', text: 'Remove from family', onclick: function (e) {
         if (!confirm('Remove ' + p.f.nm + ' ' + p.f.sn + ' from this family?')) return;
         busy(e.target, true, 'Removing…'); call('remove', { id: p.id }).then(function () { toast('Removed'); o.removed(p); }).catch(function (x) { fail(x); busy(e.target, false); });
@@ -160,6 +167,7 @@
         if (kin && !kin.value && p.rel && p.need === NEED) kin.value = p.rel;
         if (kin) { kinSend = kin.value; kinAt = kin.value && kin.value !== KIN[0] ? kinTo.value : ''; }
       } catch (x) { return fail(x); }
+      if (o.fresh) { busy(btn, true); o.fresh(ch).catch(function (x) { if (x.message) fail(x); busy(btn, false); }); return; }
       if (!isNew && !Object.keys(ch).length && rel === (isM ? undefined : p.rel) && !(all && all.checked) && (!kin || (kinSend === (p.rel || '') && kinAt === (p.relto || '')))) return toast('Nothing to save. No box was changed.');
       busy(btn, true);
       call('save', { id: p.id, changes: ch, rel: isM ? kinSend : rel, relto: kinAt, under: under && under.value }).then(function (r) {
@@ -172,7 +180,7 @@
     return form;
   }
   function missing(p) { var n = p.id.charAt(0) === 'M' ? NEED.concat(['hs', 'ar']) : NEED_REL; n = n.filter(function (k) { return p.has.indexOf(k) < 0; }); return p.linked && !p.rel ? ['rel'].concat(n) : n; }
-  function relation(p, list) { var m = p.relto && list.filter(function (x) { return x.mno === p.relto; })[0]; return !p.rel ? '' : p.relto ? p.rel + ' of ' + (m ? m.f.nm + ' (M.No ' + p.relto + ')' : 'M.No ' + p.relto) : p.rel; }
+  function relation(p, list) { var m = p.relto && list.filter(function (x) { return x.mno === p.relto; })[0]; return !p.rel ? '' : p.relto ? p.rel + ' of ' + (m ? m.f.nm + ' (' + no(p.relto) + ')' : no(p.relto)) : p.rel; }
   function full(p) { return ((p.f.sn || '') + ' ' + (p.f.nm || '') + (p.f.fh ? ' ' + p.f.fh : '')).trim(); }
 
   /* the register of one family: open an entry to fill it */
@@ -190,8 +198,8 @@
           isOpen && !dead ? personForm({ p: p, family: live, under: live, saved: function (x, quiet) { put(x.id.charAt(0) === 'M' ? ms : rs, x); if (!quiet) open = ''; draw(); o.changed && o.changed(); }, removed: function (x) { rs.splice(rs.findIndex(function (y) { return y.id === x.id; }), 1); open = ''; draw(); } }) : null])]));
       }
       ms.forEach(function (m) {
-        row(m, [el('small', { text: 'M.No' }), m.mno], [relation(m, ms), m.f.hs ? [m.f.hs, m.f.ar].filter(Boolean).join(', ') : 'Address not filled'].filter(Boolean).join('. '));
-        rs.filter(function (r) { return r.under === m.mno; }).forEach(function (r) { row(r, ['–'], r.rel + ' of ' + m.f.nm + ' (M.No ' + m.mno + ')'); });
+        row(m, noCell(m.mno), [relation(m, ms), m.f.hs ? [m.f.hs, m.f.ar].filter(Boolean).join(', ') : 'Address not filled'].filter(Boolean).join('. '));
+        rs.filter(function (r) { return r.under === m.mno; }).forEach(function (r) { row(r, ['–'], r.rel + ' of ' + m.f.nm + ' (' + no(m.mno) + ')'); });
       });
       var wb = el('b'), ws = el('span');
       var add = adding ? el('div', { class: 'entry now other' }, [el('div', { class: 'no' }, ['+']), el('div', {}, [el('div', { class: 'head', 'aria-live': 'polite' }, [el('div', {}, [el('small', { text: 'Now filling another family member' }), wb, ws])]), personForm({
@@ -205,5 +213,5 @@
     draw();
     return { node: box, draw: draw };
   }
-  Object.assign(App, { register: register, control: control, area: area, gather: gather, missing: missing, relation: relation, full: full });
+  Object.assign(App, { personForm: personForm, no: no, isNo: isNo, noCell: noCell, register: register, control: control, area: area, gather: gather, missing: missing, relation: relation, full: full });
 })();

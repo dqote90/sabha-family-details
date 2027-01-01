@@ -122,3 +122,6 @@ dialog .in{padding:16px}
 @media(max-width:760px){.mrow{grid-template-columns:50px 1fr auto;gap:0 11px}.mrow>.no{grid-row:1/4}.mrow>.who{padding-bottom:0}.mrow>div:nth-child(3){grid-column:2;padding:2px 0}.mrow>.num{grid-column:2;padding:0 0 10px}.mrow>.btn{grid-column:3;grid-row:1/4;margin-right:10px}.assign{padding:9px 10px;gap:8px}.assign span{flex:1 0 100%}.assign select{flex:1 1 130px}}
 @media(max-width:560px){main{padding:18px 10px 90px}.top>div{padding:8px 12px}.top h1{font-size:1rem}.two{grid-template-columns:1fr}.two.keep{grid-template-columns:1fr 1fr}.entry{grid-template-columns:50px 1fr}.head{padding:11px}.body{padding:0 11px 18px}dialog{width:100%;max-width:100%;max-height:100vh}.facts{grid-template-columns:1fr 1fr}.facts div{border-bottom:1px solid var(--rule)}}
 @media(prefers-reduced-motion:no-preference){.head{transition:background .12s}}
+
+.addnew{margin-top:16px}.addnew h3{margin-bottom:4px}.addnew .lead{margin-bottom:12px}
+.plainform .body{padding-top:8px}
