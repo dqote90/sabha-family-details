@@ -18,6 +18,7 @@ var CHOICES = {
   rel: ['Wife', 'Husband', 'Son', 'Daughter', 'Father', 'Mother']
 };
 var HEAD = 'Head of family', KIN = [HEAD].concat(CHOICES.rel, ['Brother', 'Sister']); // relation between two members who both have a membership number
+var LISTED = 704; // the numbers of the first Sabha list: these can never be removed
 var CALL = ['Not called', 'Completed', 'Call back', 'No answer', 'Wrong number', 'Refused'];
 var DONE = ['Completed', 'Refused', 'Filled by member'];
 var T = { M: 'Members', F: 'Family Members', C: 'Callers', H: 'History', S: 'Settings' };
@@ -145,7 +146,7 @@ function enter_(q) {
 
 /* ---------- Turning rows into what each person may see ---------- */
 function memberRow_(t, r, hide) {
-  var o = { id: 'M' + t.get(r, 'M.No'), mno: t.get(r, 'M.No'), listed: t.get(r, 'Name in List'), expired: t.get(r, 'List Status') === 'Expired', form: form_(t, r), linked: linked_(t, r), rel: t.get(r, 'Relation'), relto: t.get(r, 'Related To M.No') };
+  var o = { id: 'M' + t.get(r, 'M.No'), mno: t.get(r, 'M.No'), listed: t.get(r, 'Name in List'), status: t.get(r, 'List Status'), expired: t.get(r, 'List Status') === 'Expired', form: form_(t, r), linked: linked_(t, r), rel: t.get(r, 'Relation'), relto: t.get(r, 'Related To M.No') };
   fields_(o, t, r, PERSON.concat(ADDRESS), hide);
   if (!hide) {
     o.fam = t.get(r, 'Family No'); o.grp = t.get(r, 'Call Group'); o.caller = digits_(t.get(r, 'Caller Mobile')); o.call = t.get(r, 'Call Status') || 'Not called';
@@ -197,7 +198,38 @@ function fields_(o, t, r, list, hide) {
     else if (d[0] === 'mob' && v) o.mask = 'xxxxxxxx' + v.slice(-2);
   });
 }
-function load_() { return { m: table_(T.M), f: table_(T.F) }; }
+// an entry that the admin removed stays in the sheet but is never shown or used
+function load_() {
+  var d = { m: table_(T.M), f: table_(T.F) };
+  d.m.all = d.m.rows; d.m.rows = d.m.all.filter(function (r) { return d.m.get(r, 'List Status') !== 'Removed'; });
+  return d;
+}
+function mno_(d, v) {
+  v = clean_(v);
+  if (!/^[1-9]\d{0,4}$/.test(v)) fail_('The membership number must be a number, like 705.');
+  if (find_({ rows: d.m.all, get: d.m.get }, 'M.No', v)) fail_('Membership number ' + v + ' is already used.');
+  return v;
+}
+// people without a membership number are kept as N1, N2, N3...
+function nextNew_(d) { return 'N' + (d.m.all.reduce(function (n, r) { var x = /^N(\d+)$/.exec(d.m.get(r, 'M.No')); return x ? Math.max(n, Number(x[1])) : n; }, 0) + 1); }
+// a new entry gets its membership number later: change it everywhere
+function number_(d, r, to, w, log) {
+  var from = d.m.get(r, 'M.No');
+  if (!/^N\d+$/.test(from)) fail_('This member already has a membership number.');
+  to = mno_(d, to);
+  d.m.all.forEach(function (x) { ['Family No', 'Call Group', 'Related To M.No'].forEach(function (h) { if (h in d.m.col && d.m.get(x, h) === from) d.m.set(x, h, to); }); });
+  d.f.rows.forEach(function (x) { if (d.f.get(x, 'Added Under M.No') === from) d.f.set(x, 'Added Under M.No', to); });
+  d.m.set(r, 'M.No', to); if (d.m.get(r, 'List Status') === 'New') d.m.set(r, 'List Status', 'Member');
+  log.push(hist_(w, to, 'M' + to, d.m.get(r, 'Name in List'), 'Membership Number', from, to));
+  return to;
+}
+// the numbers that a mobile opens on the member link
+function keys_(d, mob) {
+  var k = [];
+  d.m.rows.forEach(function (r) { if (d.m.get(r, 'Mobile') === mob) k.push(d.m.get(r, 'M.No')); });
+  d.f.rows.forEach(function (r) { if (d.f.get(r, 'Mobile') === mob && d.f.get(r, 'Removed') !== 'Yes') k.push(d.f.get(r, 'Added Under M.No')); });
+  return k;
+}
 function people_(d, pick, hide) {
   var ok = {}, ms = [];
   d.m.rows.forEach(function (r) { if (pick(r)) { ok[d.m.get(r, 'M.No')] = 1; ms.push(memberRow_(d.m, r, hide)); } });
@@ -288,15 +320,42 @@ var API = {
     return { heading: o['Heading'] || 'Family Details', support: digits_(o['Support WhatsApp']) };
   },
   memberEnter: function (q) {
-    var p = enter_(q), d = load_(), k = [];
-    d.m.rows.forEach(function (r) { if (d.m.get(r, 'Mobile') === p.mob) k.push(d.m.get(r, 'M.No')); });
-    d.f.rows.forEach(function (r) { if (d.f.get(r, 'Mobile') === p.mob && d.f.get(r, 'Removed') !== 'Yes') k.push(d.f.get(r, 'Added Under M.No')); });
+    var p = enter_(q), d = load_(), k = keys_(d, p.mob);
     var w = { r: 'member', m: p.mob, n: p.name, k: k, e: Date.now() + DAY };
     var got = k.length ? people_(d, memberPick_(d, w), true) : { members: [] };
-    if (!got.members.length) { limit_('miss', 150, 10); fail_('This mobile number is not in our list. Check the number, or use Help to contact us.', 'notfound'); }
+    if (!got.members.length) { limit_('miss', 150, 10); fail_('This mobile number is not in our list. Check the number, or press Add new below.', 'notfound'); }
     append_(T.H, [hist_(w, k.join(', '), '', '', 'Opened the form', '', '')]);
     got.token = sign_(w);
     return got;
+  },
+  // someone who is not in the list. On the member link no login is needed; the admin may also give a membership number.
+  addNew: function (q) {
+    var boss = q.by === 'admin', w = boss ? who_(q, 'admin') : null, all = PERSON.concat(ADDRESS), ch = changes_(q, all), by = {};
+    all.forEach(function (x) { by[x[0]] = x[1]; });
+    var miss = (boss ? ['sn', 'nm'] : NEEDED.concat(['mob', 'hs', 'ar'])).filter(function (k) { return !ch[k]; });
+    if (miss.length) fail_('Please fill: ' + miss.map(function (k) { return by[k]; }).join(', ') + '.', 'missing');
+    if (!boss) { limit_('new' + ch.mob, 5, 10); limit_('new', 60, 10); w = { r: 'member', m: ch.mob, n: (ch.nm + ' ' + ch.sn).slice(0, 60), e: Date.now() + DAY }; }
+    return locked_(function () {
+      var d = load_(), t = d.m, k = ch.mob ? keys_(d, ch.mob) : [], same;
+      if (k.length && !(boss && q.sure === true)) {
+        same = t.rows.filter(memberPick_(d, { k: k }))[0];
+        if (same && !boss) fail_('This mobile number is already in our list. Go back, open your form with it and use Add a family member.', 'exists');
+        if (same) fail_('This mobile number is already with ' + t.get(same, 'Name in List') + ' (' + t.get(same, 'M.No') + ').', 'exists');
+      }
+      var no = boss && clean_(q.mno) ? mno_(d, q.mno) : nextNew_(d), full = [ch.nm, ch.fh, ch.sn].filter(Boolean).join(' '), v = {};
+      all.forEach(function (x) { v[x[1]] = ch[x[0]] || ''; });
+      v['M.No'] = no; v['Name in List'] = full; v['List Status'] = no.charAt(0) === 'N' ? 'New' : 'Member'; v['Family No'] = no; v['Call Group'] = no;
+      v['Form Status'] = NEEDED.concat(['hs', 'ar']).every(function (x) { return ch[x]; }) ? 'Complete' : 'Partly filled'; v['Call Status'] = 'Not called';
+      v['Filled By'] = w.n; v['Filled Through'] = boss ? 'Admin' : 'Member link'; v['Last Updated'] = now_();
+      append_(T.M, [t.head.map(function (h) { return v[h] || ''; })]);
+      append_(T.H, [hist_(w, no, 'M' + no, full, 'Added new', '', full)]);
+      SpreadsheetApp.flush();
+      d = load_();
+      if (boss) return { member: memberRow_(d.m, find_(d.m, 'M.No', no), false) };
+      w.k = [no];
+      var got = people_(d, memberPick_(d, w), true); got.token = sign_(w);
+      return got;
+    });
   },
   callerEnter: function (q) {
     var p = enter_(q);
@@ -327,12 +386,14 @@ var API = {
         mr = mayEdit_(d, w, id.slice(1));
         var all = PERSON.concat(ADDRESS), ch = changes_(q, all);
         var fix = w.r === 'admin' && q.fix === true, stat = fix && q.changes && q.changes.stat, was = d.m.get(mr, 'List Status');
-        if (stat && ['Member', 'Expired'].indexOf(stat) < 0) fail_('Choose Member or Expired.');
+        var isNew = id.charAt(1) === 'N', may = [isNew ? 'New' : 'Member', 'Expired'].concat(isNew || Number(id.slice(1)) > LISTED ? ['Removed'] : []);
+        if (stat && may.indexOf(stat) < 0) fail_('Choose the status from the list.');
         if (!fix) must_(d.m, mr, ch, NEEDED, w);
         if (w.r !== 'admin' && linked_(d.m, mr) && !clean_(q.rel) && !d.m.get(mr, 'Relation') && PERSON.some(function (x) { return x[0] in ch; })) fail_('Please fill: Relation in the family. If you cannot see this box, refresh the page once.', 'missing');
         var kin = fix ? 0 : kin_(d, w, mr, q, id.slice(1), log);
         var n = kin + apply_(d.m, mr, all, ch, w, id.slice(1), id, log);
         if (stat && stat !== was) { d.m.set(mr, 'List Status', stat); d.m.kin = null; n++; log.push(hist_(w, id.slice(1), id, d.m.get(mr, 'Name in List'), 'List Status', was, stat)); }
+        if (fix && q.changes && clean_(q.changes.mno)) { number_(d, mr, q.changes.mno, w, log); n++; }
         if (n && fix) { keepForm_(d.m, mr); d.m.set(mr, 'Last Updated', now_()); } else if (n) stamp_(d.m, mr, w);
         append_(T.H, log);
         return { member: memberRow_(d.m, mr, hide) };
