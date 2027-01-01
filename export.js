@@ -2,7 +2,7 @@
 /* Export tab of the admin page. The Excel file is made on the admin's own device. */
 (function () {
   var el = App.el, X = { who: '', caller: '' };
-  var WHO = { '': 'All members', live: 'Current members', exp: 'Expired members', done: 'Forms complete', left: 'Forms not complete', nomob: 'No mobile number' };
+  var WHO = { '': 'All members', live: 'Current members', exp: 'Expired members', done: 'Forms complete', left: 'Forms not complete', nomob: 'No mobile number', fresh: 'Added new, no membership number' };
   var P = [['sn', 'Surname', 16], ['nm', 'Name', 18], ['np', 'Native Place', 16], ['fh', 'Father / Husband Name', 22], ['gd', 'Gender', 10], ['dob', 'Date of Birth', 14], ['ms', 'Marital Status', 14], ['mob', 'Mobile', 14], ['wa', 'WhatsApp', 14], ['occ', 'Occupation', 16], ['biz', 'Company / Business', 26]];
   var AD = [['hs', 'House & Building', 34], ['st', 'Street / Landmark', 34], ['ar', 'Area', 18], ['pin', 'Pincode', 10], ['city', 'City', 14]];
   var END = [['List Status', 12], ['Form Status', 14], ['Caller', 18], ['Call Result', 18], ['Call Note', 26], ['Filled By', 18], ['Last Updated', 20]];
@@ -19,7 +19,7 @@
         save(book(h, ctx), 'SJSTS Member Family Details ' + today() + '.xlsx'); App.toast('Excel file downloaded'); App.busy(btn, false); count();
       }).catch(function (x) { if (x.code === 'login') return; err.textContent = x.message; err.hidden = false; App.busy(btn, false); });
     } });
-    function count() { var h = pick(ctx.data()), r = kin(ctx.data(), h).length; n.textContent = h.length + ' membership numbers and ' + r + ' other family members.'; btn.disabled = !h.length; }
+    function count() { var h = pick(ctx.data()), r = kin(ctx.data(), h).length; n.textContent = h.length + ' members and ' + r + ' other family members.'; btn.disabled = !h.length; }
     App.fill(b, [el('div', { class: 'sheet enter', style: 'max-width:560px' }, [el('h2', { text: 'Export to Excel' }), el('p', { class: 'lead', text: 'Choose what you need. The file always has the latest details from the Google Sheet.' }),
       el('div', { class: 'field' }, [el('label', { for: 'xw', text: 'Which members' }), who]), el('div', { class: 'field' }, [el('label', { for: 'xc', text: 'Caller' }), cal]), n, err, el('div', { class: 'acts' }, [btn]),
       el('p', { class: 'lead', style: 'margin:14px 0 0', text: 'The file has three sheets: members with their families, members only, and other family members only. It has personal details, so please share it carefully.' })])]);
@@ -27,7 +27,7 @@
   };
   function pick(D) {
     return D.members.filter(function (m) {
-      if (X.who === 'live' && m.expired || X.who === 'exp' && !m.expired || X.who === 'done' && (m.expired || m.form !== 'Complete') || X.who === 'left' && (m.expired || m.form === 'Complete') || X.who === 'nomob' && m.f.mob) return false;
+      if (X.who === 'live' && m.expired || X.who === 'exp' && !m.expired || X.who === 'done' && (m.expired || m.form !== 'Complete') || X.who === 'left' && (m.expired || m.form === 'Complete') || X.who === 'nomob' && m.f.mob || X.who === 'fresh' && App.isNo(m.mno)) return false;
       return !X.caller || (X.caller === 'none' ? !m.caller : m.caller === X.caller);
     });
   }
@@ -39,11 +39,11 @@
     function name(no) { return by[no] ? (by[no].f.nm || '') + ' ' + (by[no].f.sn || '') : ''; }
     function person(p) { return P.map(function (c) { var v = p.f[c[0]] || ''; return c[0] === 'wa' && v === 'Same as mobile' ? p.f.mob || '' : c[0] === 'dob' ? { d: v } : v; }); }
     function addr(m) { return AD.map(function (c) { return m.f[c[0]] || ''; }); }
-    function main(m) { return [{ n: m.mno }, m.rel || '', m.relto ? { n: m.relto } : '', m.relto ? name(m.relto) : ''].concat(person(m), addr(m), [m.expired ? 'Expired' : 'Member', m.form, m.caller ? ctx.cname(m.caller) : '', m.call, m.note || '', m.by || '', m.at || '']); }
+    function main(m) { return [{ n: m.mno }, m.rel || '', m.relto ? { n: m.relto } : '', m.relto ? name(m.relto) : ''].concat(person(m), addr(m), [m.status || 'Member', m.form, m.caller ? ctx.cname(m.caller) : '', m.call, m.note || '', m.by || '', m.at || '']); }
     function rel(r) { var m = by[r.under]; return [{ n: r.under }, r.rel, { n: r.under }, name(r.under)].concat(person(r), addr(m)); }
     var ph = P.map(function (c) { return [c[1], c[2]]; }), ah = AD.map(function (c) { return [c[1], c[2]]; }), rh = [['Relation', 16], ['Related To M.No', 11], ['Related To', 22]];
     var ks = kin(D, h), all = [];
-    h.forEach(function (m) { var r = main(m); r.splice(1, 0, 'Member'); all.push(r); ks.forEach(function (k) { if (k.under === m.mno) { var z = rel(k); z.splice(1, 0, 'Family member'); all.push(z); } }); });
+    h.forEach(function (m) { var r = main(m); r.splice(1, 0, App.isNo(m.mno) ? 'Member' : 'New member'); all.push(r); ks.forEach(function (k) { if (k.under === m.mno) { var z = rel(k); z.splice(1, 0, 'Family member'); all.push(z); } }); });
     return xlsx([
       { name: 'Members and families', head: [['M.No', 8], ['Type', 15]].concat(rh, ph, ah, END), rows: all },
       { name: 'Members only', head: [['M.No', 8]].concat(rh, ph, ah, END), rows: h.map(main) },
