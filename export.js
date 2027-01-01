@@ -3,7 +3,7 @@
 (function () {
   var el = App.el, X = { who: '', caller: '' };
   var WHO = { '': 'All members', live: 'Current members', exp: 'Expired members', done: 'Forms complete', left: 'Forms not complete', nomob: 'No mobile number', fresh: 'Added new, no membership number' };
-  var P = [['sn', 'Surname', 16], ['nm', 'Name', 18], ['np', 'Native Place', 16], ['fh', 'Father / Husband Name', 22], ['gd', 'Gender', 10], ['dob', 'Date of Birth', 14], ['ms', 'Marital Status', 14], ['mob', 'Mobile', 14], ['wa', 'WhatsApp', 14], ['occ', 'Occupation', 16], ['biz', 'Company / Business', 26]];
+  var P = [['sn', 'Surname', 16], ['nm', 'Name', 18], ['np', 'Native Place', 16], ['fh', 'Father / Husband Name', 22], ['gd', 'Gender', 10], ['dob', 'Date of Birth', 14], ['ms', 'Marital Status', 14], ['edu', 'Education', 20], ['mob', 'Mobile', 14], ['wa', 'WhatsApp', 14], ['occ', 'Occupation', 16], ['biz', 'Company / Business', 26], ['oad', 'Office Address', 34]];
   var AD = [['hs', 'House & Building', 34], ['st', 'Street / Landmark', 34], ['ar', 'Area', 18], ['pin', 'Pincode', 10], ['city', 'City', 14]];
   var END = [['List Status', 12], ['Form Status', 14], ['Caller', 18], ['Call Result', 18], ['Call Note', 26], ['Filled By', 18], ['Last Updated', 20]];
 
