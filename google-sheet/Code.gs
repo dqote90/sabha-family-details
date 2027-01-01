@@ -5,14 +5,17 @@
  */
 var PERSON = [
   ['sn', 'Surname'], ['nm', 'Name'], ['np', 'Native Place'], ['fh', 'Father / Husband Name'], ['gd', 'Gender'],
-  ['dob', 'Date of Birth'], ['ms', 'Marital Status'], ['mob', 'Mobile'], ['wa', 'WhatsApp'], ['occ', 'Occupation'], ['biz', 'Company / Business']
+  ['dob', 'Date of Birth'], ['ms', 'Marital Status'], ['edu', 'Education'], ['mob', 'Mobile'], ['wa', 'WhatsApp'], ['occ', 'Occupation'], ['biz', 'Company / Business'], ['oad', 'Office Address']
 ];
+var LATER = ['Education', 'Office Address']; // columns added after the first version
 var ADDRESS = [['hs', 'House & Building'], ['st', 'Street / Landmark'], ['ar', 'Area'], ['pin', 'Pincode'], ['city', 'City']];
 var OPEN_TO_MEMBER = ['sn', 'nm', 'fh', 'hs', 'st', 'ar', 'pin', 'city']; // everything else is hidden on the member link
-var NEEDED = ['sn', 'nm', 'np', 'fh', 'gd', 'dob', 'ms', 'occ']; // compulsory for every membership number
+var NEEDED = ['sn', 'nm', 'np', 'fh', 'gd', 'dob', 'occ', 'hs', 'ar', 'pin', 'city']; // compulsory for every main member
 var NEEDED_REL = ['sn', 'nm', 'gd', 'dob']; // compulsory for other family members
+var ADULT = 18, ASK_EDU = 45; // marital status is compulsory from 18 years, education is asked below 45 years
 var CHOICES = {
   gd: ['Male', 'Female'],
+  edu: ['Not started school', 'School, below 10th', '10th pass', '12th pass', 'Diploma / ITI', 'Graduate', 'Post graduate', 'CA / CS / CMA', 'Doctor, engineer, lawyer or other professional', 'PhD', 'Other'],
   ms: ['Unmarried', 'Married', 'Widowed', 'Divorced', 'Separated'],
   occ: ['Student', 'Job', 'Business', 'Homemaker', 'Retired', 'Not working', 'Child (not in school)'],
   rel: ['Wife', 'Husband', 'Son', 'Daughter', 'Father', 'Mother']
@@ -42,6 +45,10 @@ function prepareSheet() {
     sh.setFrozenRows(1);
   });
   SpreadsheetApp.getUi().alert('The sheet is ready. Now set the admin username and password.');
+}
+// adds the newer columns to the sheet; safe to run again
+function addNewColumns() {
+  [T.M, T.F].forEach(function (n) { addCols_(table_(n), LATER); });
 }
 function setAdminLogin() {
   var ui = SpreadsheetApp.getUi();
@@ -144,10 +151,25 @@ function enter_(q) {
   return { mob: mob, name: name };
 }
 
+/* ---------- What must be filled ---------- */
+// age in full years; when only the year is known, the year difference; null when not known
+function age_(dob) {
+  var m = /^(\d{4})(?:-(\d\d-\d\d))?$/.exec(dob || ''); if (!m) return null;
+  var t = Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM-dd');
+  return Number(t.slice(0, 4)) - Number(m[1]) - (m[2] && t.slice(5) < m[2] ? 1 : 0);
+}
+function needs_(main, dob) {
+  var a = age_(dob), n = (main ? NEEDED : NEEDED_REL).slice();
+  if (a === null ? main : a >= ADULT) n.push('ms');
+  if (a !== null && a < ASK_EDU) n.push('edu');
+  return Object.keys(titles_()).filter(function (k) { return n.indexOf(k) >= 0; }); // in the order of the form
+}
+function titles_() { var by = {}; PERSON.concat(ADDRESS).forEach(function (d) { by[d[0]] = d[1]; }); return by; }
+
 /* ---------- Turning rows into what each person may see ---------- */
 function memberRow_(t, r, hide) {
   var o = { id: 'M' + t.get(r, 'M.No'), mno: t.get(r, 'M.No'), listed: t.get(r, 'Name in List'), status: t.get(r, 'List Status'), expired: t.get(r, 'List Status') === 'Expired', form: form_(t, r), linked: linked_(t, r), rel: t.get(r, 'Relation'), relto: t.get(r, 'Related To M.No') };
-  fields_(o, t, r, PERSON.concat(ADDRESS), hide);
+  fields_(o, t, r, PERSON.concat(ADDRESS), hide); ages_(o, t, r);
   if (!hide) {
     o.fam = t.get(r, 'Family No'); o.grp = t.get(r, 'Call Group'); o.caller = digits_(t.get(r, 'Caller Mobile')); o.call = t.get(r, 'Call Status') || 'Not called';
     o.back = t.get(r, 'Call Back On'); o.note = t.get(r, 'Call Note'); o.by = t.get(r, 'Filled By'); o.via = t.get(r, 'Filled Through'); o.at = t.get(r, 'Last Updated');
@@ -159,10 +181,12 @@ function linked_(t, r) {
   if (!t.kin) { t.kin = {}; t.rows.forEach(function (x) { if (t.get(x, 'List Status') !== 'Expired') { var f = t.get(x, 'Family No'); t.kin[f] = (t.kin[f] || 0) + 1; } }); }
   return t.get(r, 'List Status') !== 'Expired' && t.kin[t.get(r, 'Family No')] > 1;
 }
-function form_(t, r) { var s = t.get(r, 'Form Status'); return s === 'Complete' && linked_(t, r) && !t.get(r, 'Relation') ? 'Partly filled' : s; }
-// the two relation columns are added to the Members tab the first time they are needed
-function kinCols_(t) {
-  ['Relation', 'Related To M.No'].forEach(function (h) {
+function form_(t, r) { var s = t.get(r, 'Form Status'); return s === 'Complete' && (linked_(t, r) && !t.get(r, 'Relation') || formStatus_(t, r) !== 'Complete') ? 'Partly filled' : s; }
+// the pages only need to know which boxes to ask, also where the date of birth itself is hidden
+function ages_(o, t, r) { var a = age_(t.get(r, 'Date of Birth')); o.adult = a === null ? null : a >= ADULT; o.young = a === null ? null : a < ASK_EDU; }
+// newer columns are added at the end of a tab the first time they are needed
+function addCols_(t, list) {
+  list.forEach(function (h) {
     if (h in t.col) return;
     var c = t.sh.getLastColumn() + 1;
     if (c > t.sh.getMaxColumns()) t.sh.insertColumnsAfter(t.sh.getMaxColumns(), 1);
@@ -178,7 +202,7 @@ function kin_(d, w, r, q, mno, log) {
   else if (rel && !(q.rel === undefined || q.rel === null)) { if (!to || to === mno) fail_('Choose whose ' + rel.toLowerCase() + ' this member is.'); mayEdit_(d, w, to); }
   else if (rel) to = to0;
   if (rel === was && to === to0) return 0;
-  kinCols_(t);
+  addCols_(t, ['Relation', 'Related To M.No']);
   var who = t.get(r, 'Name in List');
   if (rel !== was) { t.set(r, 'Relation', rel); log.push(hist_(w, mno, 'M' + mno, who, 'Relation', was, rel)); }
   if (to !== to0) { t.set(r, 'Related To M.No', to); log.push(hist_(w, mno, 'M' + mno, who, 'Related To M.No', to0, to)); }
@@ -186,7 +210,7 @@ function kin_(d, w, r, q, mno, log) {
 }
 function relRow_(t, r, hide) {
   var o = { id: 'F' + t.get(r, 'ID'), under: t.get(r, 'Added Under M.No'), rel: t.get(r, 'Relation') };
-  fields_(o, t, r, PERSON, hide);
+  fields_(o, t, r, PERSON, hide); ages_(o, t, r);
   return o;
 }
 function fields_(o, t, r, list, hide) {
@@ -231,9 +255,9 @@ function keys_(d, mob) {
   return k;
 }
 function people_(d, pick, hide) {
-  var ok = {}, ms = [];
-  d.m.rows.forEach(function (r) { if (pick(r)) { ok[d.m.get(r, 'M.No')] = 1; ms.push(memberRow_(d.m, r, hide)); } });
-  var fs = d.f.rows.filter(function (r) { return ok[d.f.get(r, 'Added Under M.No')] && d.f.get(r, 'Removed') !== 'Yes'; }).map(function (r) { return relRow_(d.f, r, hide); });
+  var ok = {}, ms = [], np = {};
+  d.m.rows.forEach(function (r) { if (pick(r)) { ok[d.m.get(r, 'M.No')] = 1; np[d.m.get(r, 'M.No')] = d.m.get(r, 'Native Place'); ms.push(memberRow_(d.m, r, hide)); } });
+  var fs = d.f.rows.filter(function (r) { return ok[d.f.get(r, 'Added Under M.No')] && d.f.get(r, 'Removed') !== 'Yes'; }).map(function (r) { var o = relRow_(d.f, r, hide); if (!hide && !o.f.np) o.f.np = np[o.under]; return o; }); // native place: same as the main member
   return { members: ms, relatives: fs };
 }
 // member link: the M.Nos of this mobile, and their father/mother/husband/wife/son/daughter in the list
@@ -271,11 +295,10 @@ function changes_(q, allowed) {
   return o;
 }
 // compulsory boxes: filled now, or already saved. Address-only changes are not stopped.
-function must_(t, r, ch, list, w) {
+function must_(t, r, ch, main, w) {
   if (!PERSON.some(function (d) { return d[0] in ch; })) return;
-  if (w.r === 'admin') list = ['sn', 'nm']; // the admin may save a half-filled form
-  var by = {}, miss; PERSON.forEach(function (d) { by[d[0]] = d[1]; });
-  miss = list.filter(function (k) { var old = r ? t.get(r, by[k]) : ''; return !(k in ch ? ch[k] || (w.r === 'member' ? old : '') : old); });
+  var by = titles_(), val = function (k) { var old = r ? t.get(r, by[k]) : ''; return k in ch ? ch[k] || (w.r === 'member' ? old : '') : old; };
+  var miss = (w.r === 'admin' ? ['sn', 'nm'] : needs_(main, val('dob'))).filter(function (k) { return !val(k); }); // the admin may save a half-filled form
   if (miss.length) fail_('Please fill: ' + miss.map(function (k) { return by[k]; }).join(', ') + '.', 'missing');
 }
 function hist_(w, mno, pid, person, field, a, b) {
@@ -283,8 +306,8 @@ function hist_(w, mno, pid, person, field, a, b) {
 }
 function find_(t, h, v) { return t.rows.filter(function (r) { return t.get(r, h) === String(v); })[0]; }
 function formStatus_(t, r) {
-  var need = NEEDED.concat(['hs', 'ar']), by = {}; PERSON.concat(ADDRESS).forEach(function (d) { by[d[0]] = d[1]; });
-  return need.every(function (k) { return t.get(r, by[k]); }) ? 'Complete' : 'Partly filled';
+  var by = titles_();
+  return needs_(true, t.get(r, by.dob)).every(function (k) { return t.get(r, by[k]); }) ? 'Complete' : 'Partly filled';
 }
 function apply_(t, r, list, ch, w, mno, pid, log) {
   var n = 0, person = pid.charAt(0) === 'M' ? t.get(r, 'Name in List') : (t.get(r, 'Name') + ' ' + t.get(r, 'Surname')).trim();
@@ -296,6 +319,14 @@ function apply_(t, r, list, ch, w, mno, pid, log) {
     log.push(hist_(w, mno, pid, person, d[1], old, v));
   });
   return n;
+}
+// other family members have the native place of the main member
+function sameNative_(d, mno, log, w) {
+  var r = find_(d.m, 'M.No', mno), np = r && d.m.get(r, 'Native Place'); if (!np) return;
+  d.f.rows.forEach(function (x) {
+    if (d.f.get(x, 'Added Under M.No') !== String(mno) || d.f.get(x, 'Removed') === 'Yes' || d.f.get(x, 'Native Place')) return;
+    d.f.set(x, 'Native Place', np); log.push(hist_(w, mno, 'F' + d.f.get(x, 'ID'), (d.f.get(x, 'Name') + ' ' + d.f.get(x, 'Surname')).trim(), 'Native Place', '', np));
+  });
 }
 // a correction or an undo must not make an untouched form look like it was filled
 function keepForm_(t, r) {
@@ -330,13 +361,12 @@ var API = {
   },
   // someone who is not in the list. On the member link no login is needed; the admin may also give a membership number.
   addNew: function (q) {
-    var boss = q.by === 'admin', w = boss ? who_(q, 'admin') : null, all = PERSON.concat(ADDRESS), ch = changes_(q, all), by = {};
-    all.forEach(function (x) { by[x[0]] = x[1]; });
-    var miss = (boss ? ['sn', 'nm'] : NEEDED.concat(['mob', 'hs', 'ar'])).filter(function (k) { return !ch[k]; });
+    var boss = q.by === 'admin', w = boss ? who_(q, 'admin') : null, all = PERSON.concat(ADDRESS), ch = changes_(q, all), by = titles_();
+    var miss = (boss ? ['sn', 'nm'] : needs_(true, ch.dob).concat(['mob'])).filter(function (k) { return !ch[k]; });
     if (miss.length) fail_('Please fill: ' + miss.map(function (k) { return by[k]; }).join(', ') + '.', 'missing');
     if (!boss) { limit_('new' + ch.mob, 5, 10); limit_('new', 60, 10); w = { r: 'member', m: ch.mob, n: (ch.nm + ' ' + ch.sn).slice(0, 60), e: Date.now() + DAY }; }
     return locked_(function () {
-      var d = load_(), t = d.m, k = ch.mob ? keys_(d, ch.mob) : [], same;
+      var d = load_(), t = d.m; addCols_(t, LATER); var k = ch.mob ? keys_(d, ch.mob) : [], same;
       if (k.length && !(boss && q.sure === true)) {
         same = t.rows.filter(memberPick_(d, { k: k }))[0];
         if (same && !boss) fail_('This mobile number is already in our list. Go back, open your form with it and use Add a family member.', 'exists');
@@ -345,7 +375,7 @@ var API = {
       var no = boss && clean_(q.mno) ? mno_(d, q.mno) : nextNew_(d), full = [ch.nm, ch.fh, ch.sn].filter(Boolean).join(' '), v = {};
       all.forEach(function (x) { v[x[1]] = ch[x[0]] || ''; });
       v['M.No'] = no; v['Name in List'] = full; v['List Status'] = no.charAt(0) === 'N' ? 'New' : 'Member'; v['Family No'] = no; v['Call Group'] = no;
-      v['Form Status'] = NEEDED.concat(['hs', 'ar']).every(function (x) { return ch[x]; }) ? 'Complete' : 'Partly filled'; v['Call Status'] = 'Not called';
+      v['Form Status'] = needs_(true, ch.dob).every(function (x) { return ch[x]; }) ? 'Complete' : 'Partly filled'; v['Call Status'] = 'Not called';
       v['Filled By'] = w.n; v['Filled Through'] = boss ? 'Admin' : 'Member link'; v['Last Updated'] = now_();
       append_(T.M, [t.head.map(function (h) { return v[h] || ''; })]);
       append_(T.H, [hist_(w, no, 'M' + no, full, 'Added new', '', full)]);
@@ -382,19 +412,21 @@ var API = {
     var w = who_(q);
     return locked_(function () {
       var d = load_(), log = [], id = String(q.id || ''), hide = w.r === 'member', r, mr;
+      addCols_(id.charAt(0) === 'M' ? d.m : d.f, LATER);
       if (id.charAt(0) === 'M') {
         mr = mayEdit_(d, w, id.slice(1));
         var all = PERSON.concat(ADDRESS), ch = changes_(q, all);
         var fix = w.r === 'admin' && q.fix === true, stat = fix && q.changes && q.changes.stat, was = d.m.get(mr, 'List Status');
         var isNew = id.charAt(1) === 'N', may = [isNew ? 'New' : 'Member', 'Expired'].concat(isNew || Number(id.slice(1)) > LISTED ? ['Removed'] : []);
         if (stat && may.indexOf(stat) < 0) fail_('Choose the status from the list.');
-        if (!fix) must_(d.m, mr, ch, NEEDED, w);
+        if (!fix) must_(d.m, mr, ch, true, w);
         if (w.r !== 'admin' && linked_(d.m, mr) && !clean_(q.rel) && !d.m.get(mr, 'Relation') && PERSON.some(function (x) { return x[0] in ch; })) fail_('Please fill: Relation in the family. If you cannot see this box, refresh the page once.', 'missing');
         var kin = fix ? 0 : kin_(d, w, mr, q, id.slice(1), log);
         var n = kin + apply_(d.m, mr, all, ch, w, id.slice(1), id, log);
         if (stat && stat !== was) { d.m.set(mr, 'List Status', stat); d.m.kin = null; n++; log.push(hist_(w, id.slice(1), id, d.m.get(mr, 'Name in List'), 'List Status', was, stat)); }
         if (fix && q.changes && clean_(q.changes.mno)) { number_(d, mr, q.changes.mno, w, log); n++; }
         if (n && fix) { keepForm_(d.m, mr); d.m.set(mr, 'Last Updated', now_()); } else if (n) stamp_(d.m, mr, w);
+        sameNative_(d, d.m.get(mr, 'M.No'), log, w);
         append_(T.H, log);
         return { member: memberRow_(d.m, mr, hide) };
       }
@@ -403,10 +435,13 @@ var API = {
         under = String(q.under); mayEdit_(d, w, under);
         var rel = check_('rel', q.rel);
         if (!rel) fail_('Choose the relation.');
-        must_(null, null, c, NEEDED_REL, w);
+        must_(null, null, c, false, w);
         if (!c.sn || !c.nm) fail_('Surname and name are needed.');
         var nid = Utilities.getUuid().slice(0, 8);
-        append_(T.F, [[nid, under, rel].concat(PERSON.map(function (x) { return c[x[0]] || ''; }), ['', w.n, now_()])]);
+        var nv = { 'ID': nid, 'Added Under M.No': under, 'Relation': rel, 'Added By': w.n, 'Last Updated': now_() };
+        PERSON.forEach(function (x) { nv[x[1]] = c[x[0]] || ''; });
+        if (!nv['Native Place']) nv['Native Place'] = d.m.get(find_(d.m, 'M.No', under), 'Native Place');
+        append_(T.F, [d.f.head.map(function (h) { return nv[h] || ''; })]);
         log.push(hist_(w, under, 'F' + nid, c.nm + ' ' + c.sn, 'Added as ' + rel, '', c.nm + ' ' + c.sn));
         append_(T.H, log);
         SpreadsheetApp.flush();
@@ -416,9 +451,11 @@ var API = {
       r = find_(d.f, 'ID', id.slice(1));
       if (!r || d.f.get(r, 'Removed') === 'Yes') fail_('This person was not found. Please reload.', 'denied');
       under = d.f.get(r, 'Added Under M.No'); mayEdit_(d, w, under);
-      must_(d.f, r, c, NEEDED_REL, w);
+      must_(d.f, r, c, false, w);
       if (q.rel && check_('rel', q.rel) !== d.f.get(r, 'Relation')) { log.push(hist_(w, under, id, d.f.get(r, 'Name'), 'Relation', d.f.get(r, 'Relation'), q.rel)); d.f.set(r, 'Relation', q.rel); }
+      if (w.r !== 'admin') delete c.np;
       if (apply_(d.f, r, PERSON, c, w, under, id, log) || log.length) d.f.set(r, 'Last Updated', now_());
+      sameNative_(d, under, log, w);
       append_(T.H, log);
       return { relative: relRow_(d.f, r, hide) };
     });
@@ -438,7 +475,7 @@ var API = {
   copy: function (q) {
     var w = who_(q);
     return locked_(function () {
-      var d = load_(), a = mayEdit_(d, w, q.from), b = mayEdit_(d, w, q.to), log = [], ch = {}, all = PERSON.concat(ADDRESS);
+      var d = load_(); addCols_(d.m, LATER); var a = mayEdit_(d, w, q.from), b = mayEdit_(d, w, q.to), log = [], ch = {}, all = PERSON.concat(ADDRESS);
       if (d.m.get(a, 'Name in List') !== d.m.get(b, 'Name in List')) fail_('Details can be copied only between two numbers with the same name.');
       all.forEach(function (x) { if (d.m.get(a, x[1])) ch[x[0]] = d.m.get(a, x[1]); });
       if (apply_(d.m, b, all, ch, w, String(q.to), 'M' + q.to, log)) stamp_(d.m, b, w);
