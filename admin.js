@@ -74,7 +74,7 @@
     function two(a, z) { return el('div', { class: 'two' }, [a, z]); }
     var kids = [el('div', { class: 'acts', style: 'margin:0;justify-content:space-between' }, [el('h2', { text: App.no(m.mno) }), el('button', { class: 'btn line small', type: 'button', text: 'Close', onclick: function () { dlg.close(); } })]),
       el('p', { class: 'lead', style: 'margin-bottom:0', text: num ? 'Added new on ' + (m.at || '').slice(0, 10) + ' by ' + (m.by || '') : 'In the old list: ' + m.listed }), num ? el('div', { class: 'field' }, [el('label', { for: 'cmno' }, ['Give a membership number', el('span', { class: 'opt', text: ' (if any)' })]), num]) : null, two(c('sn'), c('nm')), two(c('fh'), c('mob')), c('hs'), c('st')].concat(App.area(p, api), [el('div', { class: 'field' }, [el('label', { for: 'stat', text: 'Status' }), st]), err,
-      el('div', { class: 'acts' }, [btn, g ? el('button', { class: 'btn line', type: 'button', text: 'Open full family form', onclick: function () { dlg.close(); openFamily(g); } }) : null])]);
+      el('div', { class: 'acts' }, [btn, g ? el('button', { class: 'btn line', type: 'button', text: 'Open full family form', onclick: function () { dlg.close(); openFamily(g); } }) : null, g ? el('button', { class: 'btn line', type: 'button', text: 'Link with another M.No', onclick: function () { dlg.close(); openFamily(g, true); } }) : null])]);
     api.stat = { get: function () { return st.value; }, old: m.expired ? 'Expired' : num ? 'New' : 'Member', input: st };
     if (num) api.mno = { get: function () { return num.value.trim(); }, old: '', input: num };
     dlg.appendChild(el('form', { class: 'in', novalidate: true, onsubmit: function (e) {
@@ -131,14 +131,15 @@
     rows();
   }
   function apply(plan) { D.members.forEach(function (m) { if (m.grp in plan) m.caller = plan[m.grp]; }); }
-  function openFamily(g) {
+  function openFamily(g, toLink) {
     var ids = {}; g.ms.forEach(function (m) { ids[m.mno] = 1; });
     var mine = { members: g.ms, relatives: D.relatives.filter(function (r) { return ids[r.under]; }) }, hist = el('div');
     var dlg = el('dialog', { onclose: function () { g.ms.forEach(function (m) { D.members[D.members.findIndex(function (x) { return x.id === m.id; })] = m; }); D.relatives = D.relatives.filter(function (r) { return !ids[r.under]; }).concat(mine.relatives); dlg.remove(); draw(); } });
+    var link = App.linkBox(g, function () { return D; }, function (mno) { dlg.close(); load().then(function () { var x = groups().filter(function (y) { return y.ms.some(function (m) { return m.mno === mno; }); })[0]; if (x) openFamily(x); }); });
     dlg.appendChild(el('div', { class: 'in' }, [el('div', { class: 'acts', style: 'margin:0 0 10px;justify-content:space-between' }, [el('h2', { text: App.full(g.a) }), el('button', { class: 'btn line small', type: 'button', text: 'Close', onclick: function () { dlg.close(); } })]),
       el('p', { class: 'lead', text: 'Call result: ' + g.st + (g.a.back ? ' on ' + g.a.back : '') + (g.a.note ? '. Note: ' + g.a.note : '') + (g.a.by ? '. Last filled by ' + g.a.by + ' on ' + g.a.at : '') }),
-      App.register({ data: mine }).node, el('div', { class: 'sub' }, [el('h3', { text: 'Edit history of this family' }), hist])]));
-    document.body.appendChild(dlg); dlg.showModal();
+      App.register({ data: mine }).node, link, el('div', { class: 'sub' }, [el('h3', { text: 'Edit history of this family' }), hist])]));
+    document.body.appendChild(dlg); dlg.showModal(); if (toLink) { link.scrollIntoView({ block: 'start' }); link.querySelector('#lq').focus(); }
     App.fill(hist, [el('p', { class: 'lead', text: 'Loading…' })]);
     Promise.all(g.ms.map(function (m) { return App.call('history', { mno: m.mno }); })).then(function (l) { var r = []; l.forEach(function (x) { r = r.concat(x.rows); }); r.sort(function (a, c) { return c.row - a.row; }); App.fill(hist, [htable(r, function () { dlg.close(); load(); })]); }).catch(function (x) { App.fill(hist, [el('p', { class: 'err', text: x.message })]); });
   }
@@ -164,7 +165,7 @@
   function htable(rows, after) {
     if (!rows.length) return el('p', { class: 'none', text: 'No changes yet.' });
     return el('div', { class: 'sheet scroll' }, [el('table', {}, [el('thead', {}, [el('tr', {}, ['Time', 'Changed by', 'M.No and person', 'Field', 'Old', 'New', ''].map(function (h) { return el('th', { text: h }); }))]), el('tbody', {}, rows.map(function (r) {
-      var v = r.v, can = v[5] && ['Call Status', 'Caller'].indexOf(v[7]) < 0 && v[7].indexOf('Added ') !== 0 && v[7] !== 'Membership Number';
+      var v = r.v, can = v[5] && ['Call Status', 'Caller'].indexOf(v[7]) < 0 && v[7].indexOf('Added ') !== 0 && v[7].indexOf('Link') !== 0 && v[7] !== 'Membership Number';
       return el('tr', {}, [el('td', { text: v[0] }), el('td', {}, [v[1], el('div', { class: 'opt', text: [v[3], v[2]].filter(Boolean).join(' ') })]), el('td', { text: [v[4], v[6]].filter(Boolean).join(' ') }), el('td', { text: v[7] }), el('td', { text: v[8] }), el('td', { text: v[9] }), el('td', {}, [can ? el('button', { class: 'btn line small', type: 'button', text: 'Put old value back', onclick: function (e) { if (!confirm('Change ' + v[7] + ' of ' + v[6] + ' back to “' + (v[8] || 'empty') + '”?')) return; App.busy(e.target, true); App.call('restore', { row: r.row }).then(function () { App.toast('Old value is back'); after(); }).catch(function (x) { App.toast(x.message); App.busy(e.target, false); }); } }) : null])]);
     }))])]);
   }
