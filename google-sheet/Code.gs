@@ -471,6 +471,56 @@ var API = {
       return {};
     });
   },
+  // admin: this member (and everyone already connected with him) joins the family of another membership number
+  link: function (q) {
+    var w = who_(q, 'admin');
+    return locked_(function () {
+      var d = load_(), t = d.m, a = find_(t, 'M.No', String(q.id || '').slice(1)), b = find_(t, 'M.No', clean_(q.to)), log = [];
+      if (!a || !b) fail_('This membership number was not found.');
+      var an = t.get(a, 'M.No'), bn = t.get(b, 'M.No'), F = 'Family No', G = 'Call Group';
+      if (an === bn) fail_('Choose two different membership numbers.');
+      if (!clean_(q.rel) || clean_(q.rel) === HEAD) fail_('Choose the relation.');
+      var af = t.get(a, F), ag = t.get(a, G), bf = t.get(b, F), bg = t.get(b, G);
+      if (af === bf && ag === bg) fail_('These two are already in the same family.');
+      kin_(d, w, a, { rel: q.rel, relto: bn }, an, log);
+      t.rows.forEach(function (r) { if (af !== bf && t.get(r, F) === af) t.set(r, F, bf); if (ag !== bg && t.get(r, G) === ag) t.set(r, G, bg); });
+      t.kin = null;
+      // one family has one caller and one call result: a family that still needs a call stays open
+      var all = t.rows.filter(function (r) { return t.get(r, G) === bg; }), C = 'Caller Mobile', S = 'Call Status';
+      var caller = t.get(b, C) || t.get(a, C), open = all.filter(function (r) { return t.get(r, 'List Status') !== 'Expired' && DONE.indexOf(t.get(r, S)) < 0; });
+      var from = open.filter(function (r) { return t.get(r, S) !== 'Not called'; })[0] || open[0] || b, st = {};
+      [S, 'Call Back On', 'Call Note'].forEach(function (h) { st[h] = t.get(from, h); });
+      all.forEach(function (r) {
+        var no = t.get(r, 'M.No');
+        if (t.get(r, C) !== caller) { log.push(hist_(w, no, 'M' + no, t.get(r, 'Name in List'), 'Caller', t.get(r, C), caller)); t.set(r, C, caller); }
+        if (t.get(r, S) !== st[S]) log.push(hist_(w, no, 'M' + no, t.get(r, 'Name in List'), S, t.get(r, S), st[S]));
+        Object.keys(st).forEach(function (h) { if (t.get(r, h) !== st[h]) t.set(r, h, st[h]); });
+      });
+      log.push(hist_(w, an, 'M' + an, t.get(a, 'Name in List'), 'Linked', '', clean_(q.rel) + ' of ' + t.get(b, 'Name in List') + ' (' + bn + ')'));
+      append_(T.H, log);
+      return {};
+    });
+  },
+  // admin: take one member out of the family; nothing that was filled is lost
+  unlink: function (q) {
+    var w = who_(q, 'admin');
+    return locked_(function () {
+      var d = load_(), t = d.m, a = find_(t, 'M.No', String(q.id || '').slice(1)), log = [], used = {}, R = 'Relation', L = 'Related To M.No';
+      if (!a) fail_('This membership number was not found.');
+      var no = t.get(a, 'M.No'), mates = t.rows.filter(function (r) { return r !== a && (t.get(r, 'Family No') === t.get(a, 'Family No') || t.get(r, 'Call Group') === t.get(a, 'Call Group')); });
+      if (!mates.length) fail_('This member is not linked with anyone.');
+      d.m.all.forEach(function (r) { if (r !== a) { used[t.get(r, 'Family No')] = 1; used[t.get(r, 'Call Group')] = 1; } });
+      var id = no, i = 0; while (used[id]) id = no + '-' + (++i);
+      t.set(a, 'Family No', id); t.set(a, 'Call Group', id); t.kin = null;
+      [a].concat(mates.filter(function (r) { return t.get(r, L) === no; })).forEach(function (r) {
+        if (!t.get(r, R) && !t.get(r, L)) return;
+        var n = t.get(r, 'M.No'); log.push(hist_(w, n, 'M' + n, t.get(r, 'Name in List'), R, t.get(r, R), '')); t.set(r, R, ''); t.set(r, L, '');
+      });
+      log.push(hist_(w, no, 'M' + no, t.get(a, 'Name in List'), 'Link removed', mates.map(function (r) { return t.get(r, 'M.No'); }).join(', '), ''));
+      append_(T.H, log);
+      return {};
+    });
+  },
   // same person holding two membership numbers: copy details without showing them
   copy: function (q) {
     var w = who_(q);
