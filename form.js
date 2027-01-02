@@ -240,5 +240,5 @@
     draw();
     return { node: box, draw: draw };
   }
-  Object.assign(App, { personForm: personForm, no: no, isNo: isNo, noCell: noCell, register: register, control: control, area: area, gather: gather, missing: missing, relation: relation, full: full });
+  Object.assign(App, { KIN: KIN, personForm: personForm, no: no, isNo: isNo, noCell: noCell, register: register, control: control, area: area, gather: gather, missing: missing, relation: relation, full: full });
 })();
